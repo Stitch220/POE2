@@ -1,0 +1,39 @@
+# Holt jede Stunde die Preise von poe.ninja, baut die Seite neu und stellt sie online.
+name: Seite bauen
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: seite
+  cancel-in-progress: false
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.online.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 preise.py
+      - run: python3 bauen.py oeffentlich --web
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: oeffentlich
+      - id: online
+        uses: actions/deploy-pages@v4
+      # Einmal am Tag die Preise sichern. Das haelt auch den Zeitplan aktiv, GitHub schaltet ihn sonst nach 60 Tagen ab.
+      - run: |
+          if [ "$(git log -1 --format=%cs)" != "$(date -u +%F)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add preise.csv kurs.txt
+            git commit -m "Preise vom $(date -u +%F)" && git push
+          fi
