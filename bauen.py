@@ -11,23 +11,28 @@ BILDER = json.loads((HIER / "icons.json").read_text(encoding="utf-8"))      # It
 
 # ---------- Pruefung ----------
 geprueft = set((HIER / "regex-geprueft.txt").read_text(encoding="utf-8").split("\n"))
-alle = [r for m in M for *_, r in m["rx_w"] + m["rx_t"] + m.get("mix", {}).get("rx", [])] + [r for *_, r in IDOLE["rx"]] + [x[5] for x in MISCHEN] + [x[4] for x in STASH]
+rx_von = lambda m: m["rx_w"] + m["rx_t"] + [x for v in m.get("var", []) for x in v["rx"]] + m.get("mix", {}).get("rx", [])
+alle = [r for m in M for *_, r in rx_von(m)] + [r for *_, r in IDOLE["rx"]] + [x[5] for x in MISCHEN] + [x[4] for x in STASH]
 for r in alle:
     assert r in geprueft, "Regex nicht geprueft: " + r
     assert len(r) <= 250, "Regex zu lang"
 for m in M:
-    t = [x[0] for x in m["rx_w"] + m["rx_t"] + m.get("mix", {}).get("rx", [])]
+    t = [x[0] for x in rx_von(m)]
     assert len(t) == len(set(t)) and max(t) <= 5, m["id"] + ": Taste doppelt"
-fehlt = [n for n in icons_noetig() if n not in BILDER]
-assert not fehlt, f"Icon fehlt: {fehlt}"
 print("Regexe geprueft:", len(alle), "| laengste:", max(map(len, alle)), "| Icons:", len(BILDER))
 
+ohne = [n for n in icons_noetig() if n not in BILDER]
+if ohne: print("Ohne Icon, wird ausgelassen:", ohne)
 ap = lambda n: n.replace("'", "’")
 slug = lambda n: re.sub(r"[^a-z]+", "-", unicodedata.normalize("NFKD", n.lower()).encode("ascii", "ignore").decode())
 _im = re.compile("(" + "|".join(map(re.escape, sorted(IM_TEXT, key=len, reverse=True))) + ")")
 
 
+GENUTZT, TIPP_HTML = set(), {}                               # Icons und Tipps, die auf der Seite wirklich vorkommen
+
+
 def ic(n, art=""):
+    GENUTZT.add(n)
     return f'<span class="ic {art} i-{slug(n)}" aria-hidden="true"></span>'
 
 
@@ -56,17 +61,81 @@ def slots(liste):
     return f'<span class="slots">{"".join(ic(t) * n for n, t in liste)}</span><b>{e(text)}</b>'
 
 
-def beute(liste):
-    aus = ""
-    for n, zusatz, preis in liste:
-        aus += f'<li>{ic(n)}<span>{e(ap(n))}{f"<small>{e(zusatz)}</small>" if zusatz else ""}</span><strong>{e(preis or wert(n)) if n not in ("Divine Orb", "Chaos Orb") else ""}</strong></li>'
-    return f'<ul class="beute">{aus}</ul>'
+def wolke(n):
+    """Bild zur Shroud: in der Wolke getoetet und draussen getoetet."""
+    bild = lambda x: f'<svg viewBox="0 0 120 56" aria-hidden="true"><path d="M16 44c-9-1-12-10-5-15-3-9 7-16 15-12 5-9 20-9 25 0 9-4 18 4 14 12 7 5 4 14-5 15z" fill="#0a0708" stroke="#8a7690" stroke-width="2"/><path d="m{x} 20 9 10-9 10-9-10z" fill="#ffe14d"/></svg>'
+    return f'''<div class="wolke"><div>{bild(38)}<b>In der Wolke getötet</b><span>{ic("Omen of the Liege", "k")}Omen of the Liege, {wert("Omen of the Liege") if P.get("Omen of the Liege", 0) * CHAOS >= 0.5 else "fast wertlos"}</span></div>
+<div>{bild(98)}<b>Draußen getötet</b><span>{ic(n, "k")}Chance auf {e(n)}, {wert(n)}</span></div></div>'''
 
 
-def tablet(t):
+def tipp(kap, n):
+    """Attribute fuer ein Item mit Tipp, sonst leer. Der Tipp selbst landet einmal unten auf der Seite."""
+    d = TIPPS.get(f"{kap}:{n}") or TIPPS.get(n)
+    if not d: return ""
+    i = f"t-{kap}{slug(n)}" if f"{kap}:{n}" in TIPPS else f"t-{slug(n)}"
+    if i not in TIPP_HTML:
+        woher, achten, *bild = d
+        TIPP_HTML[i] = f'''<h4>{ic(n, "k")}{e(ap(n))}</h4>{f"<p><b>Kommt von</b>{e(ap(woher))}</p>" if woher else ""}{"<p><b>Achte auf</b></p><ul>" + "".join(f"<li>{e(ap(x))}</li>" for x in achten) + "</ul>" if achten else ""}{wolke(n) if bild else ""}'''
+    return f' tabindex="0" data-t aria-describedby="{i}"'
+
+
+def posten(kap, n, klein="", preis=None):
+    zahl = preis or (wert(n) if n not in ("Divine Orb", "Chaos Orb") else "")
+    return f'<li{tipp(kap, n)}>{ic(n)}<span><b>{e(ap(n))}</b>{f"<small>{e(klein)}</small>" if klein else ""}</span><strong>{e(zahl)}</strong></li>'
+
+
+def gruppe(titel, liste, spalten=1):
+    return f'<div class="g{spalten}"><h3>{e(titel)}</h3><ul class="beute">{"".join(liste)}</ul></div>' if liste else ""
+
+
+def loot(m):
+    """Drei Gruppen: was fast immer kommt, was selten ist (ab 1 Div) und Uniques (ab 1 Div), jeweils das Teuerste zuerst."""
+    k = m["id"]
+    fest = [posten(k, n, z, p) for n, z, p in m["beute"]]
+    schon = {b[0] for b in m["beute"]}
+    mehr = [posten(k, n) for n in sorted((n for n in m["mehr"] if lohnt(n) and n in BILDER and n not in schon), key=lambda n: -P[n])]
+    u = sorted(((unique(n), n) for n in m["uni"] if n in BILDER and unique(n) and unique(n)[1] >= AB), key=lambda x: -x[0][1])
+    uni = [posten(k, n, x[0] + (f", {RITUAL_TYP[n]}" if k == "ritual" and n in RITUAL_TYP else ""), geld(x[1])) for x, n in u] + [posten(k, *x) for x in m.get("uni_fest", [])]
+    breit = lambda l: 2 if len(l) > 8 else 1
+    kern = gruppe("Das farmst du", fest)
+    if m.get("var"):
+        teile = kern + gruppe("Selten, ab 1 Div", mehr, breit(mehr)) + gruppe("Uniques ab 1 Div", uni, breit(uni))
+        zahl = 1 + (breit(mehr) if mehr else 0) + (breit(uni) if uni else 0)
+        kern = ""
+    else:                                                   # kurze Kapitel: der Kern steht oben in der Mitte
+        teile, zahl = gruppe("Selten, ab 1 Div", mehr, 2 if uni else 3) + gruppe("Uniques ab 1 Div", uni, 1 if mehr else 3), 3
+    info = f'<p class="info">{e(m["loot_info"])}</p>' if m.get("loot_info") else ""
+    return kern, (f'<div class="loot s{zahl}">{teile}</div>' if teile else "") + info
+
+
+def tablet(t, kap=""):
     anzahl, name, muss, gut, *rest = t
-    preis = f'<em>{wert(name)}</em>' if name == "Freedom of Faith" else ""
-    return f'''<li>{ic(name)}<div><h4>{f"{anzahl}× " if anzahl else ""}{e(rest[0] if rest else name)}{preis}</h4>{"".join(f"<p>{e(x)}</p>" for x in muss)}{f'<p class="gut">Gut dazu: {e(", ".join(gut))}</p>' if gut else ""}</div></li>'''
+    anders, preis = (list(rest) + ["", ""])[:2]
+    if not preis and name in ("Freedom of Faith", "Wraeclast Besieged", "Unforeseen Consequences"): preis = ("ab " if name == "Wraeclast Besieged" else "") + geld(unique(name)[1])
+    mod = lambda x: f'<mark>{e(x)}</mark>' if x == RARES or "additional Rare Monsters" in x else e(x)
+    return f'''<li{tipp(kap, name)}>{ic(name)}<div><h4>{f"{anzahl}× " if anzahl else ""}<b>{e(anders or name)}</b>{f"<em>{e(preis)}</em>" if preis else ""}</h4>{"".join(f"<p>{mod(x)}</p>" for x in muss)}{f'<p class="gut">Gut dazu: {", ".join(map(mod, gut))}</p>' if gut else ""}</div></li>'''
+
+
+def balken(titel, wert_, anteil, alt=False):
+    """Ein Balken, beide Karten nutzen denselben Massstab."""
+    b = f'<i{" class=alt" if alt else ""} style="width:{max(anteil * 100, 1.2):.1f}%"></i>' if anteil else ""
+    return f'<div class="bal"><span>{e(titel)}</span><b>{e(wert_)}</b>{f"<div>{b}</div>" if b else ""}</div>'
+
+
+def rares(immer, dazu, vielleicht):
+    text = f"{immer + dazu} Rares" + (f", mit dem Rares-Mod auf beiden bis {immer + dazu + vielleicht}" if vielleicht else "")
+    return f'<div class="rar" role="img" aria-label="Pro stabiler Breach: {text}"><span>Pro stabiler Breach</span><b>{text}</b><div>{"<i></i>" * (immer + dazu)}{"<i class=off></i>" * vielleicht}</div></div>'
+
+
+def varianten(m):
+    hk, hg = max(v["kosten"] for v in m["var"]), max(v["gew"] or 0 for v in m["var"])
+    aus = ""
+    for v in m["var"]:
+        kn = "".join(re.sub(r"</kbd>.*?</button>", f'</kbd>{"Waystone" if x[1].startswith("Way") else "Tablet"}-Regex</button>', knopf(m["name"], *x)) for x in v["rx"])
+        aus += f'''<div class="var"><div class="vk"><h4><em>{e(v["name"])}</em>{e(v["titel"])}</h4>{kn}</div>
+{balken("Einsatz für 10 Maps", v["einsatz"], v["kosten"] / hk)}{balken("Gewinn pro Stunde" if v["gew"] else "Gewinn", v["gewinn"], v["gew"] / hg if v["gew"] else 0, v.get("alt"))}<p class="wo">{e(v["woher"])}</p>
+{rares(*v["rares"]) if v.get("rares") else ""}<ul class="tabs">{"".join(tablet(x, m["id"]) for x in v["tabs"])}</ul>{f'<p class="info">{e(v["info"])}</p>' if v.get("info") else ""}</div>'''
+    return f'<div class="vars">{aus}</div>'
 
 
 def ablauf(d):
@@ -86,24 +155,27 @@ def wahl(w):
 
 
 def sektion(m):
+    kern, selten = loot(m)
     return f'''<section class="band mech" data-kap="{e(m["name"])}" id="{m["id"]}" style="--f:{m["farbe"]};--a:{m["akzent"]}">
 <header><h2>{e(m["name"])}</h2><p><strong>{e(m["gewinn"])}</strong><span>{e(m["woher"])}</span></p><p><strong>{e(m["einsatz"])}</strong><span>Einsatz</span></p></header>
-<div class="drei"><div>
-{kopfzeile("Waystone", m["name"], m["rx_w"])}<ul class="tabs"><li>{ic("Waystone")}<div>{"".join(f"<p>{e(x)}</p>" for x in m["stein"])}</div></li></ul>
-{kopfzeile("Tablets", m["name"], m["rx_t"])}<ul class="tabs">{"".join(map(tablet, m["tabs"]))}</ul>{f'<p class="info">{e(m["tab_info"])}</p>' if m.get("tab_info") else ""}
-</div><div><h3>Das farmst du</h3>{beute(m["beute"])}</div><div>{ablauf(m)}</div></div>
+<div class="plan{"" if m.get("var") else " kurz"}">{"" if m.get("var") else "<div>"}<div class="stein">{kopfzeile("Waystone", m["name"], m["rx_w"])}<ul class="tabs"><li>{ic("Waystone")}<div>{"".join(f"<p>{e(x)}</p>" for x in m["stein"])}</div></li></ul></div>
+<div class="tab">{kopfzeile("Tablets", m["name"], m["rx_t"])}{varianten(m) if m.get("var") else f'<ul class="tabs">{"".join(tablet(x, m["id"]) for x in m["tabs"])}</ul>'}{f'<p class="info">{e(m["tab_info"])}</p>' if m.get("tab_info") else ""}</div>{"" if m.get("var") else "</div>"}
+{kern}<div class="abl">{ablauf(m)}</div></div>
+{selten}
 {mischung(m) if m.get("mix") else ""}{wahl(m["wahl"]) if m.get("wahl") else ""}</section>'''
 
 
 def idole(d):
     return f'''<section class="band mech" data-kap="{e(d["name"])}" id="{d["id"]}" style="--f:{d["farbe"]};--a:{d["akzent"]}">
 <header><h2>{e(d["name"])}</h2></header>
-<div class="drei">{"".join(f"<div><h3>{e(t)}</h3>{beute(b)}</div>" for t, b in d["gruppen"])}<div>{ablauf(d)}{knoepfe(d["name"], d["rx"])}</div></div></section>'''
+<div class="drei">{"".join(gruppe(t, [posten("idole", n) for n in sorted((n for n in b if lohnt(n) and n in BILDER), key=lambda n: -P[n])]) for t, b in d["gruppen"])}<div>{ablauf(d)}{knoepfe(d["name"], d["rx"])}</div></div></section>'''
 
 
 mischen = "".join(f'''<li><h4>{e(n)}</h4><div><span class="lab">Normale Map</span>{slots(a)}</div><div><span class="lab">Nebel-Gebiet</span>{slots(b)}</div><p>{ic("Waystone", "k")}<span>{e(w)}</span></p>{f'<div class="kn">{knopf("Mischen", t, "Waystones " + n, r, True)}</div>'}</li>''' for n, a, b, w, t, r in MISCHEN)
 stash = "".join(f'<li>{ic(bild)}<div><h4>{e(n)}</h4><p>{e(x)}</p>{knoepfe("Aufräumen", [(t, n.replace("Alle", "alle"), r)])}</div></li>' for t, n, bild, x, r in STASH)
 grund = "".join(f'<li>{ic(b)}<div><h4>{e(t)}</h4><p>{e(x)}</p></div></li>' for b, t, x in GRUND)
+kapitel = "".join(map(sektion, M)) + idole(IDOLE)
+assert GENUTZT <= set(BILDER), f"Icon fehlt: {GENUTZT - set(BILDER)}"
 NAV = [("start", "Start")] + [(m["id"], {"tablets": "Tablets", "temple": "Temple"}.get(m["id"], m["name"])) for m in M] + [("idole", "Idole"), ("info", "Info")]
 RAND = {"Abyss": "#4fd08f", "Breach": "#e873b8", "Delirium": "#cfdcf5", "Ritual": "#f0604f", "Irradiated": "#c9a86a", "Overseer": "#ff9a5c", "Temple": "#ffd36b"}
 
@@ -126,11 +198,22 @@ nav{position:sticky;top:0;z-index:5;display:flex;padding:0 max(5vw,16px,calc((10
 .ic.k{width:28px;height:28px;padding:1px;border-width:1px}
 .it{white-space:nowrap;font-weight:700}.it .ic{vertical-align:-8px;margin-right:5px}
 .mech{background:var(--f)}.mech header{display:flex;flex-wrap:wrap;align-items:end;gap:10px 44px;margin-bottom:22px}.mech header p{line-height:1.2;padding-bottom:5px}.mech header strong{display:block;font-size:24px;font-weight:800;color:var(--a)}.mech header p+p strong{color:var(--ink)}.mech header span{color:var(--leise);font-size:16px}
-.drei{display:grid;gap:28px 40px;grid-template-columns:minmax(0,1.1fr) minmax(0,.95fr) minmax(0,1.05fr)}
+.drei{display:grid;gap:28px 40px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.plan{display:grid;gap:20px 40px;grid-template-columns:minmax(0,2.15fr) minmax(0,1fr);grid-template-rows:auto 1fr}.plan .abl{grid-column:2;grid-row:1/3}.plan.kurz{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto}.plan.kurz .abl{grid-column:3;grid-row:1}.plan.kurz .tab{margin-top:20px}
+.vars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.var{background:#00000038;padding:14px 16px 16px;display:flex;flex-direction:column}.var .tabs{margin-top:12px}
+.vk{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;justify-content:space-between;margin-bottom:12px}.vk h4{font-size:20px;flex:1 1 180px}.vk h4 em{display:block;font-style:normal;color:var(--a);font-size:24px}.vk button{min-height:40px;font-size:16px;padding:0 11px 0 6px;gap:7px}
+.bal{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;align-items:baseline;margin-bottom:9px;line-height:1.2}.bal>span,.rar>span,.wo{color:var(--leise);font-size:16px}.bal>b,.rar>b{font-size:20px;font-weight:800;text-align:right}.bal>div{grid-column:1/-1;height:12px;background:#0000004d}.bal i{display:block;height:100%;background:var(--a);border-radius:0 4px 4px 0}.bal i.alt{background:repeating-linear-gradient(135deg,var(--a) 0 5px,transparent 5px 9px)}
+.rar{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;margin-top:10px;line-height:1.2}.rar>b{text-align:left;font-size:18px}.rar>div{display:flex;flex-wrap:wrap;gap:9px;padding:5px 3px 3px}.rar i{width:14px;height:14px;transform:rotate(45deg);background:#ffe14d}.rar i.off{background:none;border:2px solid #ffe14d}
+mark{background:#22130f;color:#ffe14d;padding:1px 6px 2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.loot{display:grid;gap:26px 40px;margin-top:30px;padding-top:24px;border-top:2px solid #ffffff2e}.loot.s4{grid-template-columns:repeat(4,minmax(0,1fr));column-gap:30px}.loot.s3{grid-template-columns:repeat(3,minmax(0,1fr))}.loot.s2{grid-template-columns:repeat(2,minmax(0,1fr))}.g2{grid-column:span 2}.g3{grid-column:1/-1}.g2 .beute{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:30px}.g3 .beute{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:40px}
+[data-t]{cursor:help;scroll-margin:70px}[data-t] span>b,[data-t] h4>b{text-decoration:underline dotted 2px;text-underline-offset:4px;text-decoration-color:var(--a)}.tabs [data-t] h4>b{text-decoration-color:#22130f}[data-t].an{background:#ffffff1f}.tabs [data-t].an{background:#e6d8c7}[data-t]:focus-visible{outline-offset:1px}.tabs [data-t]:focus-visible{outline:0;background:#fff;box-shadow:none}
+#tipp{position:fixed;z-index:8;width:min(400px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;background:#120c0d;color:var(--ink);border:2px solid #e6d8c7;padding:13px 16px 15px;font-size:17px;line-height:1.3;box-shadow:0 8px 30px #000c}#tipp h4{display:flex;gap:9px;align-items:center;margin-bottom:8px}#tipp p{margin-top:7px}#tipp p b{display:block;color:#ffd36b;font-size:16px}#tipp ul{display:grid;gap:5px}#tipp ul li{position:relative;padding-left:16px}#tipp ul li::before{content:"";position:absolute;left:1px;top:.5em;width:7px;height:7px;background:#ffd36b;transform:rotate(45deg)}
+.wolke{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.wolke>div{background:#2a2023;padding:8px 10px 10px}.wolke svg{display:block;width:100%;height:56px}.wolke b{display:block;margin:4px 0}.wolke span:not(.ic){display:flex;gap:8px;align-items:center;font-size:16px;line-height:1.2}
+.plan:not(.kurz) .stein li div{display:flex;flex-wrap:wrap;gap:2px 26px}.plan:not(.kurz) .kz.zwei h3{flex-basis:auto}.tabs em{white-space:nowrap}.leg{margin-top:18px}.leg b{text-decoration:underline dotted 2px;text-underline-offset:4px}
 .tabs{display:grid;gap:8px}.tabs li{display:flex;gap:14px;align-items:center;background:#cbb9a5;color:#22130f;padding:12px 16px 15px 12px;clip-path:polygon(0 9px,2.5% 0,97.5% 0,100% 9px,100% calc(100% - 8px),98% 100%,2% 100%,0 calc(100% - 8px));box-shadow:inset 0 -6px #a08c78,inset 0 4px #e6d8c7}
 .tabs p{font-weight:700;line-height:1.25;margin-top:3px}.tabs .gut{font-weight:500;font-size:16px}.tabs em{font-style:normal;font-weight:500;margin-left:8px;font-size:16px}
 .kz{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.kz h3{margin:0;flex:1 0 auto}.kz button{min-height:40px;font-size:16px;padding:0 11px 0 6px;gap:7px}.kz.zwei h3{flex-basis:100%}.tabs+.kz,.info+.kz{margin-top:20px}.info{color:var(--leise);margin-top:10px;font-size:17px}
-.beute li{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:14px;align-items:center;padding:6px 0;line-height:1.2;border-top:1px solid #ffffff26}.beute li:first-child{border:0;padding-top:0}.beute span:not(.ic){font-weight:700}.beute small{display:block;font-size:16px;font-weight:500;color:var(--leise)}.beute strong{font-size:20px;font-weight:800;color:var(--a);white-space:nowrap;font-variant-numeric:tabular-nums}
+.beute li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:5px 0;min-height:55px;line-height:1.15;border-top:1px solid #ffffff26}.beute .ic{width:44px;height:44px}.beute small{display:block;font-size:16px;font-weight:500;color:var(--leise)}.beute strong{font-size:19px;font-weight:800;color:var(--a);white-space:nowrap;font-variant-numeric:tabular-nums}
 .sch{counter-reset:s}.sch li{counter-increment:s;position:relative;padding-left:42px;margin-bottom:12px;min-height:30px}.sch li::before{content:counter(s);position:absolute;left:0;top:-1px;width:29px;height:29px;display:grid;place-items:center;background:var(--a);color:#1d1416;font-weight:800}
 .acht b,.atl b{display:block;font-weight:800}.acht{background:var(--a);color:#1d1416;padding:11px 16px 13px;margin-top:16px;font-weight:500}.atl{margin-top:12px;padding:0 16px}.atl b{color:var(--a)}
 .kn{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}button{display:flex;gap:9px;align-items:center;min-height:44px;padding:0 14px 0 8px;border:0;background:var(--a,var(--blut));color:#1d1416;font:800 17px/1.1 "Alegreya Sans","Segoe UI",sans-serif;cursor:pointer;text-align:left}button:hover{filter:brightness(1.1)}
@@ -145,11 +228,11 @@ kbd{display:inline-grid;flex:none;place-items:center;width:28px;height:28px;back
 .tast{display:flex;flex-wrap:wrap;gap:8px 30px;margin-top:24px}.tast div{display:flex;gap:9px;align-items:center}.tast span{display:flex;gap:4px}
 .fuss{padding-block:20px;font-size:16px;color:var(--leise)}
 #meld{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#1d1416;font-weight:800;padding:12px 20px;width:max-content;max-width:calc(100vw - 32px);z-index:9;box-shadow:0 4px 24px #000a;overflow-wrap:anywhere}#meld:empty{display:none}
-@media(max-width:1120px){.drei{grid-template-columns:repeat(2,minmax(0,1fr))}.drei>:last-child{grid-column:1/-1}.mi{grid-template-columns:auto minmax(0,1fr)}.mi ul{grid-column:1/-1}.mi .kn{grid-column:1/-1;flex-direction:row}.mis li{grid-template-columns:172px minmax(0,1fr)}.mis h4,.mis p,.mis .kn{grid-column:1/-1}}
+@media(max-width:1120px){.drei,.loot.s3,.loot.s4{grid-template-columns:repeat(2,minmax(0,1fr))}.drei>:last-child{grid-column:1/-1}.plan{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.plan .abl{grid-column:auto;grid-row:auto}.plan.kurz{grid-template-columns:repeat(2,minmax(0,1fr))}.plan.kurz .abl{grid-column:1/-1;grid-row:auto}.loot.s2 .g2{grid-column:1/-1}.g3 .beute{grid-template-columns:repeat(2,minmax(0,1fr))}.mi{grid-template-columns:auto minmax(0,1fr)}.mi ul{grid-column:1/-1}.mi .kn{grid-column:1/-1;flex-direction:row}.mis li{grid-template-columns:172px minmax(0,1fr)}.mis h4,.mis p,.mis .kn{grid-column:1/-1}}
 @media(max-width:900px){.tri{grid-template-columns:repeat(2,minmax(0,1fr))}.tri a{height:210px}.fakt,.fakt.zwei{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:700px){.drei,.wa{grid-template-columns:minmax(0,1fr)}.mix{padding:16px 14px}.mi,.mis li{gap:14px 20px}.mi>div:nth-child(2) .slots,.slots{gap:3px}.slots .ic{width:44px;height:44px}.mis li{grid-template-columns:auto minmax(0,1fr)}.mech header{gap:8px 28px}.mech header h2{width:100%}}
+@media(max-width:700px){.drei,.wa,.vars,.loot.s2,.loot.s3,.loot.s4,.plan.kurz,.g2 .beute,.g3 .beute{grid-template-columns:minmax(0,1fr)}.g2,.drei>:last-child{grid-column:auto}.mix{padding:16px 14px}.mi,.mis li{gap:14px 20px}.mi>div:nth-child(2) .slots,.slots{gap:3px}.slots .ic{width:44px;height:44px}.mis li{grid-template-columns:auto minmax(0,1fr)}.mech header{gap:8px 28px}.mech header h2{width:100%}}
 '''
-CSS += "".join(f'.i-{slug(n)}{{background-image:url(data:image/webp;base64,{b})}}' for n, b in BILDER.items() if n in icons_noetig())
+CSS += "".join(f'.i-{slug(n)}{{background-image:url(data:image/webp;base64,{b})}}' for n, b in BILDER.items() if n in GENUTZT)
 CSS += "\n" + "".join(f'.i-{slug(n + " Tablet")}{{border-color:{f}}}' for n, f in RAND.items())
 
 JS = '''{
@@ -165,8 +248,23 @@ if(scrollY>0&&innerHeight+scrollY>=document.documentElement.scrollHeight-4)a=kap
 let alt=-2;const zeige=()=>{const a=jetzt();if(a===alt)return;alt=a;nav.querySelectorAll('a').forEach(l=>{const an=a>=0&&l.hash==='#'+kap[a].id;if(an){l.setAttribute('aria-current','true');nav.scrollLeft=l.offsetLeft-nav.clientWidth/2+l.offsetWidth/2}else l.removeAttribute('aria-current')})};
 addEventListener('scroll',zeige,{passive:true});addEventListener('resize',zeige);zeige();
 const geh=i=>{const k=kap[Math.max(0,Math.min(kap.length-1,i))];k.scrollIntoView();zeige();sag(k.dataset.kap)};
-addEventListener('keydown',ev=>{if(ev.ctrlKey||ev.altKey||ev.metaKey)return;const t=ev.key.toLowerCase();
+const tipp=document.getElementById('tipp');let auf=null,weg=0,mx=0,my=0;
+const zu=()=>{clearTimeout(weg);weg=0;tipp.hidden=true;if(auf)auf.classList.remove('an');auf=null};
+const stell=()=>{if(!auf)return;const r=auf.getBoundingClientRect(),b=document.documentElement.clientWidth,h=innerHeight;if(r.bottom<44||r.top>h)return zu();
+const w=tipp.offsetWidth,k=tipp.offsetHeight;let x=Math.max(8,Math.min(r.left,b-w-8)),y=r.bottom+8;
+if(y+k>h-8){y=r.top-k-8;if(y<8){y=Math.max(8,h-k-8);if(r.right+w+16<b)x=r.right+8;else if(r.left-w-8>8)x=r.left-w-8}}tipp.style.left=x+'px';tipp.style.top=y+'px'};
+const zeig=el=>{clearTimeout(weg);weg=0;if(auf===el)return;zu();auf=el;el.classList.add('an');tipp.innerHTML=document.getElementById(el.getAttribute('aria-describedby')).innerHTML;tipp.hidden=false;tipp.scrollTop=0;stell()};
+document.addEventListener('pointermove',ev=>{if(ev.pointerType==='touch'||(ev.clientX===mx&&ev.clientY===my))return;mx=ev.clientX;my=ev.clientY;const el=ev.target.closest('[data-t]');
+if(el)zeig(el);else if(ev.target.closest('#tipp'))clearTimeout(weg),weg=0;else if(auf&&auf!==document.activeElement&&!weg)weg=setTimeout(()=>{weg=0;zu()},160)});
+document.addEventListener('focusin',ev=>{const el=ev.target.closest('[data-t]');el?zeig(el):zu()});
+document.addEventListener('click',ev=>{const el=ev.target.closest('[data-t]');if(el)zeig(el);else if(!ev.target.closest('#tipp'))zu()});
+addEventListener('scroll',stell,{passive:true});addEventListener('resize',stell);
+const blaetter=v=>{const o=document.activeElement,r=o.matches('[data-t]')&&o.getBoundingClientRect(),da=r&&r.bottom>44&&r.top<innerHeight,k=da?o.closest('[data-kap]'):kap[Math.max(0,jetzt())],l=[...k.querySelectorAll('[data-t]')];
+if(!l.length)return sag(k.dataset.kap+' hat keine Item-Tipps');const i=l.indexOf(o),z=l[i<0?(v>0?0:l.length-1):(i+v+l.length)%l.length];z.focus({preventScroll:true});
+const q=z.getBoundingClientRect();if(q.top<60||q.bottom>innerHeight-120)z.scrollIntoView({block:'center'});zeig(z);stell()};
+addEventListener('keydown',ev=>{if(ev.key==='Escape')return zu();if(ev.ctrlKey||ev.altKey||ev.metaKey)return;const t=ev.key.toLowerCase();
 if(t==='w'||t==='s'){ev.preventDefault();scrollBy({top:(t==='s'?1:-1)*innerHeight*.3});return}
+if(t==='d'||t==='f'){ev.preventDefault();blaetter(t==='f'?1:-1);return}
 if(ev.repeat)return;const a=jetzt();
 if(t==='e')geh(a+1);else if(t==='q')geh(a>0&&kap[a].getBoundingClientRect().top<-80?a:a-1);else if(t==='a')scrollTo(0,0);
 else if(/^[1-5]$/.test(t)){const b=a>=0&&kap[a].querySelector('button[data-n="'+t+'"]');if(b)kopiere(b);else sag(a>=0?kap[a].dataset.kap+' hat keine Regex auf Taste '+t:'Geh erst mit E zu einem Kapitel')}
@@ -185,14 +283,13 @@ seite = f'''<!DOCTYPE html>
 <div class="tri">{"".join(f'<a href="#{m["id"]}" style="--f:{m["farbe"]}">{BILD[m["id"]]}<div><strong>{e(m["name"])}</strong><b>{e(KACHEL.get(m["id"], m["gewinn"]))}</b><span>{e(m["einsatz"].split(", dann")[0])}</span></div></a>' for m in M)}</div>
 <nav aria-label="Abschnitte">{"".join(f'<a href="#{i}">{e(n)}</a>' for i, n in NAV)}</nav>
 <section class="band bein" id="start" data-kap="Start"><h2>Gilt für jede Map</h2><ul class="fakt">{grund}</ul>
-<div class="tast">{taste("1", "Regex für Waystones kopieren")}{taste("2", "Regex für Tablets kopieren")}{taste("QE", "Kapitel wechseln")}{taste("WS", "Scrollen")}{taste("A", "Nach oben")}</div></section>
-{"".join(map(sektion, M))}
-{idole(IDOLE)}
+<div class="tast">{taste("1", "Regex für Waystones kopieren")}{taste("2", "Regex für günstige Tablets")}{taste("3", "Regex für teure Tablets")}{taste("QE", "Kapitel wechseln")}{taste("WS", "Scrollen")}{taste("A", "Nach oben")}{taste("DF", "Item-Tipps durchblättern")}</div><p class="leg">Items mit <b>gepunkteter Linie</b> haben einen Tipp: wer sie droppt und worauf du achten musst. Fahr darüber, tippe darauf oder blättere mit D und F.</p></section>
+{kapitel}
 <section class="band bein" id="info" data-kap="Info"><h2>Mischen und Stash aufräumen</h2>
 <h3>Welche Tablets du beim Mischen nimmst</h3><ul class="mis">{mischen}</ul><p>Im Nebel-Gebiet nie ein Delirium Tablet, der Nebel ist dort schon da. Bei drei Delirium Tablets kommen keine Breaches und Abysses mehr.</p>
 <h3>Stash aufräumen</h3><p style="margin-bottom:18px">Hol zuerst mit Taste 1 bis 3 die besten Waystones heraus. Den Rest prüfst du hiermit:</p><ul class="fakt zwei">{stash}</ul></section>
 <footer class="band fuss"><p>Preise: <a href="https://poe.ninja/poe2/economy">poe.ninja</a>, {STAND}{", jede Stunde neu" if WEB else ""}. Messwerte: <a href="https://farmofexile.com/poe2">Farm of Exile</a>, {MESS_STAND}. Die Grenzwerte für Waystones sind selbst festgelegt, die Regexe gelten für den englischen Client. Item-Icons: Grinding Gear Games. Diese Seite gehört nicht zu Grinding Gear Games.</p></footer>
-<div id="meld" role="status"></div><script>{JS}</script></body></html>'''
+<div hidden>{"".join(f'<div id="{i}">{h}</div>' for i, h in TIPP_HTML.items())}</div><div id="tipp" hidden></div><div id="meld" role="status"></div><script>{JS}</script></body></html>'''
 seite = re.sub(r"(\d) %", "\\1\u00a0%", re.sub(r"\bab (?=\d)", "ab\u00a0", seite))                # Zahl und Prozentzeichen nie trennen
 if WEB:
     seite = re.sub(r'<meta name="claude:search"[^>]*>\n', '', seite)

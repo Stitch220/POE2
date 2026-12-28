@@ -24,7 +24,21 @@ def geld(d):
 
 
 def wert(name):
-    return geld(P[name])
+    return geld(P[name]) if name in P else ""                # fehlt der Preis bei poe.ninja, bleibt das Feld leer
+
+
+AB = 1                                                      # ab so viel Div kommt ein Item in "seltener" und "Uniques"
+
+
+def lohnt(n):
+    return P.get(n, 0) >= AB
+
+
+def unique(n):
+    """Basis, Preis und Zahl der Angebote der normalen Fassung (nicht Runeforged oder Runemastered)."""
+    l = [(k[len(n) + 2:].split("]")[0], *v) for k, v in PF.items() if k.startswith(n + " [")]
+    l = [x for x in l if not x[0].startswith("Rune")] or [x for x in l if x[0].startswith("Runic")]
+    return min(l, key=lambda x: x[1]) if l else None
 
 
 FRAG = min(P[a + " Crisis Fragment"] for a in ("Ancient", "Faded", "Weathered"))
@@ -38,6 +52,7 @@ ABD_W = '"le: 0" "r rarity: .([4-9]|1\\d)\\d" "iveness: .(29|[3-9]\\d)"'      # 
 ABD_T = '"twice as l|four add|al depths|(2\\d|30)% increased (stack|fract|mirror sh)"'
 BR_W = '"le: 0" "iveness: " "m rarity: .[2-9]\\d|iveness: .(39|[4-9]\\d)" "m rarity: .(3[5-9]|[4-9]\\d)|iveness: .(2[6-9]|[3-9]\\d)"'
 BR_T = '"breach tab" "spawn 2|([45]\\d|60)% increased quantity of (hive|womb)"'
+BR_R = '"breach tab" "spawn 2" "^monsters h|effectiveness of rare b|y of items f"'
 MIX_W = '"le: 0" "r rarity: .([4-9]|1\\d)\\d" "iveness: " "m rarity: .[2-9]\\d|iveness: .(39|[4-9]\\d)" "m rarity: .(3[5-9]|[4-9]\\d)|iveness: .(2[6-9]|[3-9]\\d)"'      # Breach + Delirium, besonders gut
 MIX_T = '"hes in map spawn [245]|(2\\d|30)% increased (stack|fract|mirror sh)"'
 AB_BR_W = '"le: 0" "iveness: .(29|[3-9]\\d)" "m rarity: .[2-9]\\d"'
@@ -51,60 +66,90 @@ STASH_W = '"le: 0" "m rarity: .3[5-9]|ss: .[2-9]|r rarity: .[2-9]|rarity: .([4-9
 STASH_T = '"g favours [23]|[5-7]\\d% increased chance to be o|deferring.*(2[5-9]|30)%|hiveb|hes in map spawn [245]|twice|four add|al depths|(2\\d|30)% increased (stack|fract|mirror sh)"'
 
 # ---------- Mechaniken ----------
-# tabs:  (Anzahl, Icon, Mods die drauf muessen, Mods die gut dazu passen, anderer Name)
-# beute: (Item, Zusatz, anderer Preis)
-# rx_w / rx_t: (Taste, Beschriftung, Regex). Taste 1 ist immer Waystones, Taste 2 immer Tablets.
+# tabs:  (Anzahl, Icon, Mods die drauf muessen, Mods die gut dazu passen, anderer Name, Preis)
+# var:   guenstig und teuer. kosten = Div fuer 10 Maps und gew = Div pro Stunde (nur fuer die Balken), rares = (immer, dazu, vielleicht)
+# beute: (Item, Zusatz, anderer Preis), steht immer da
+# mehr:  Itemnamen, erscheinen nur ab 1 Div.  uni: Uniques, erscheinen nur ab 1 Div, (Name, Zusatz)
+# rx_w / rx_t: (Taste, Beschriftung, Regex). 1 Waystones, 2 guenstige Tablets, 3 teure Tablets, 4 und 5 Mischung mit Delirium.
 SPLITTER = "Stack size of Simulacrum Splinters ab 20 %"
 SPIEGEL = "increased Fracturing Mirrors ab 20 %"
 EFF = "Monsters have increased Effectiveness"
 T = lambda n, zusatz="", preis=None: (n, zusatz, preis)
+RARES = "spawn 2 additional Rare Monsters"
+
+# Uniques ohne feste Quelle (laut poe2db). Sie koennen im Belohnungsfenster vom Ritual auftauchen. Dahinter der Ritual-Typ, der sie wahrscheinlicher macht.
+RITUAL_TYP = {"Mageblood": "Tainted", "Headhunter": "Tainted", "The Fall of the Axe": "Tainted", "Lavianga's Spirits": "Tainted", "Kalandra's Touch": "Sapping", "The Taming": "Sapping",
+              "The Vertex": "Smothered", "Astramentis": "Smothered", "The Hallowed Monarch": "Smothered", "The Fallen Formation": "Infested", "The Wanderer": "Infested", "Tabula Rasa": "Infested",
+              "Makoto": "Contaminated", "Agnar": "Contaminated", "Benevolence": "Contaminated", "Rathpith Globe": "Contaminated"}
+RITUAL_UNI = list(RITUAL_TYP)
 
 M = [
     dict(
         id="abyss", name="Abyss", farbe="#0c332e", akzent="#8ff0bf",
         gewinn="24 Div pro Stunde", woher="gemessen in 20 Maps", einsatz="9 Chaos für 10 Maps",
         stein=["T15 mit 6 Mods", "Monster Effectiveness ab 29 %"],
-        tabs=[(3, "Abyss Tablet", ["Das billigste reicht"], ["lead to an Abyssal Depths"])],
-        rx_w=[(1, "Waystones", AB_W)], rx_t=[(2, "Tablets", AB_T)],
-        beute=[T("Kulemak's Invitation", "40 % des Gewinns"), T("Omen of Light", "39 % des Gewinns"), T("Omen of Abyssal Echoes", "18 % des Gewinns"),
-               T("Tecrod's Gaze"), T("Amanamu's Gaze"), T("Ancient Jawbone")],
+        var=[
+            dict(name="Günstig", titel="Amanamu, viele Depths", tabs=[(3, "Abyss Tablet", ["Das billigste reicht"], ["lead to an Abyssal Depths"], "", "je 3 Chaos")],
+                 einsatz="9 Chaos", kosten=9 / CHAOS, gewinn="24 Div", gew=24, woher="gemessen in 20 Maps", rx=[(2, "Tablets", AB_T)], info="In einem größeren Test mit über 150 Maps waren es im Schnitt 12 Div pro Stunde."),
+            dict(name="Teuer", titel="Ulaman, nur in Städten", tabs=[(1, "Unforeseen Consequences", ["14 bis 18 additional Abysses"], []), (3, "Irradiated Tablet", ["1 additional Rogue Exile"], [], "andere Tablets, je eine Sorte", "zusammen etwa 15 Div")],
+                 einsatz="17 Div", kosten=17, gewinn="19 Div", gew=19, woher="gemessen in 30 Maps", rx=[(3, "Tablets, teuer", '"nal rogue"')], info="Braucht den vierten Platz in Städten und Waystones mit 8 Mods und Monster Rarity ab 30 %."),
+        ],
+        rx_w=[(1, "Waystones", AB_W)], rx_t=[],
+        beute=[T("Kulemak's Invitation", "40 % des Gewinns"), T("Omen of Light", "37 % des Gewinns"), T("Omen of Abyssal Echoes", "19 % des Gewinns")],
+        mehr=["Tecrod's Gaze", "Amanamu's Gaze", "Ulaman's Gaze", "Kurgal's Gaze", "Ancient Jawbone", "Ancient Collarbone", "Ancient Rib", "Amanamu's Tithe", "Kurgal's Leash"],
+        uni=["The Master's Reach", "Undying Hate", "Darkness Enthroned", "Grip of Kulemak", "The Unborn Lich"], uni_fest=[("Heart of the Well", "Preis hängt an den Mods", "um 1,6 Div")],
         so=["Schließe jede Grube ganz, erst dann kommt die Belohnung.",
-            "Geh in jede Abyssal Depths. Dort liegt das Geld.",
+            "Geh in jede Abyssal Depths und töte das letzte Rare. Es lässt fast immer ein Omen fallen.",
+            "Steht ein Rare in einer schwarzen Wolke, geh raus, lass es nachkommen und töte es draußen.",
             "Töte die Bosse im Lightless Void und in der Dark Domain. Sie geben immer eine Kulemak's Invitation."],
-        achtung="In den Depths zählt deine Waystone, die Tablet-Mods wirken dort nicht.",
+        achtung="Stirbst du in den Depths, kommst du nicht mehr hinein. Dort zählt deine Waystone, die Tablet-Mods wirken nicht.",
         atlas="Balance of Power: Amanamu, Vile Treasures: Omens",
         mix=dict(titel="Abyss mit Delirium", normal=[(2, "Abyss Tablet"), (1, "Delirium Tablet")], nebel=[(3, "Abyss Tablet")],
                  stein="Monster Rarity ab 40 % und Monster Effectiveness ab 29 %",
-                 mods=[("Delirium Tablet", "Simulacrum Splinters und Fracturing Mirrors, beide ab 20 %")], rx=[(3, "Waystones", ABD_W), (4, "Tablets", ABD_T)]),
+                 mods=[("Delirium Tablet", "Simulacrum Splinters und Fracturing Mirrors, beide ab 20 %")], rx=[(4, "Waystones", ABD_W), (5, "Tablets", ABD_T)]),
     ),
     dict(
         id="breach", name="Breach", farbe="#35143f", akzent="#ff9ac6",
         gewinn="27 Div pro Stunde", woher="gemessen in 50 Maps", einsatz="34 Chaos für 10 Maps",
         stein=["T15 mit 6 Mods, corrupted", "Item Rarity und Monster Effectiveness zusammen ab 50 %"],
-        tabs=[(1, "Breach Tablet", ["Quantity of Hiveblood ab 50 %"], []), (2, "Breach Tablet", ["Quantity of Wombgifts ab 50 %"], [])],
-        tab_info="Gut auf allen dreien: Rarity of Items und Monster Effectiveness.",
-        rx_w=[(1, "Waystones", BR_W)], rx_t=[(2, "Tablets", BR_T)],
-        beute=[T("Breachlord Sac", "38 % des Gewinns"), T("Divine Orb", "28 % des Gewinns"), T("Chaos Orb", "8 % des Gewinns"),
-               T("Refined Necrotic Catalyst"), T("Breachstone"), T("Reaver Catalyst")],
-        so=["Lauf am Rand im Kreis, bis die Breach stabil ist. Dann ab in die Mitte.",
-            "Deck mit einer Breachstone ein Stronghold auf.",
-            "Such dort zuerst in der Hive Colony nach einem Breachlord Sac.",
+        var=[
+            dict(name="Günstig", titel="Hiveblood und Wombgifts", tabs=[(1, "Breach Tablet", ["Quantity of Hiveblood ab 50 %"], [], "", "10 Chaos"), (2, "Breach Tablet", ["Quantity of Wombgifts ab 50 %"], [RARES], "", "je 14 Chaos")],
+                 einsatz="34 Chaos", kosten=34 / CHAOS, gewinn="27 Div", gew=27, woher="gemessen in 50 Maps", rares=(4, 0, 4), rx=[(2, "Tablets", BR_T)]),
+            dict(name="Teuer", titel="So viele Rares wie möglich", tabs=[(1, "Wraeclast Besieged", ["spawn 4 oder 5 additional Rare Monsters"], []), (2, "Breach Tablet", [RARES], ["Effectiveness of Rare Breach Monsters"], "", "im Juni je 1 bis 2 Div")],
+                 einsatz="etwa 3 Div", kosten=3.3, gewinn="26 Div", gew=26, alt=True, woher="gemessen in 50 Maps, aber im Juni vor 1.0", rares=(4, 9, 0), rx=[(3, "Tablets, teuer", BR_R)], info="Nur mit starkem Build. Prüf den Preis der Breach Tablets vor dem Kauf, für 1.0 gibt es keinen verlässlichen Wert."),
+        ],
+        tab_info="Auf jedes Tablet gehören dazu Monsters have increased Effectiveness und Rarity of Items. Vier Rares hast du mit dem Atlas-Punkt Moment of Risk immer.",
+        rx_w=[(1, "Waystones", BR_W)], rx_t=[],
+        beute=[T("Breachlord Sac", "39 % des Gewinns"), T("Divine Orb", "28 % des Gewinns"), T("Chaos Orb", "8 % des Gewinns"), T("Perfect Exalted Orb", "5 % des Gewinns"), T("Breachstone")],
+        mehr=["Uul-Netol's Embrace", "Tul's Stillness", "Xoph's Pyre", "Esh's Radiance", "Xesht's Reliquary Key", "Breachlord's Rift", "Breachlord's Amalgam", "Esh's Prowess", "Tul's Avalanche",
+              "Refined Necrotic Catalyst", "Refined Reaver Catalyst", "Refined Sibilant Catalyst", "Refined Uul-Netol's Catalyst", "Refined Chayula's Catalyst", "Reaver Catalyst", "Sibilant Catalyst"],
+        uni=["Controlled Metamorphosis", "Skin of the Loyal", "Choir of the Storm", "The Pandemonius", "Xoph's Blood", "Hand of Wisdom and Action", "Beyond Reach", "Nightfall"],
+        loot_info="Aus dem Genesis Tree kommen dazu Absent Amulets, die ab etwa 10 Div verkauft werden.",
+        so=["Lauf am Rand im Kreis, bis die Breach stabil ist.",
+            "Dann ab in die Mitte. Dort kommen die Rares, je mehr davon, desto mehr Orbs.",
+            "Deck mit einer Breachstone ein Stronghold auf. In der Hive Colony gibt es den Breachlord Sac.",
             "300 Breach Splinter ergeben einen Revelatory Wombgift. Daraus kommt die nächste Breachstone."],
         achtung="Gib Hiveblood am Genesis Tree aus, bevor 100.000 voll sind.",
-        atlas="Moment of Risk, danach Shape the Chains",
+        atlas="Zuerst Moment of Risk, das macht aus 2 Rares 4. Danach Shape the Chains.",
         mix=dict(titel="Breach mit Delirium", normal=[(2, "Breach Tablet"), (1, "Delirium Tablet")], nebel=[(3, "Breach Tablet")],
                  stein="Monster Rarity ab 40 %, dazu Item Rarity und Monster Effectiveness zusammen ab 50 %",
-                 mods=[("Breach Tablet", "spawn 2 additional Rare Monsters"), ("Delirium Tablet", "Simulacrum Splinters und Fracturing Mirrors, beide ab 20 %")],
-                 rx=[(3, "Waystones", MIX_W), (4, "Tablets", MIX_T)]),
+                 mods=[("Breach Tablet", RARES), ("Delirium Tablet", "Simulacrum Splinters und Fracturing Mirrors, beide ab 20 %")],
+                 rx=[(4, "Waystones", MIX_W), (5, "Tablets", MIX_T)]),
     ),
     dict(
         id="delirium", name="Delirium", farbe="#2c3140", akzent="#dbe4f5",
         gewinn="knapp 3 Div pro Map", woher="Angabe für Delirium mit Abyss", einsatz=f"etwa {de(DELI_T * CHAOS + 6, 0)} Chaos für 10 Maps",
-        stein=["T15 mit 6 Mods, corrupted", "Monster Rarity ab 40 %", "Mit Abyss: Monster Effectiveness ab 29 %", "Ohne Abyss: Pack Size"],
-        tabs=[(1, "Delirium Tablet", [SPLITTER, SPIEGEL], ["number of Rare Monsters"]), (2, "Abyss Tablet", ["Das billigste reicht"], [])],
-        tab_info="Nur Delirium? Dann drei Delirium Tablets mit denselben Mods.",
-        rx_w=[(1, "Waystones mit Abyss", ABD_W), (3, "Waystones ohne Abyss", DE_W)], rx_t=[(2, "Tablets", DE_T)],
-        beute=[T("Simulacrum", "aus 300 Splittern"), T("Raven's Reflection"), T("Concentrated Liquid Isolation"), T("Potent Liquid Ferocity"), T("Concentrated Liquid Suffering"), T("Divine Orb", "etwa ein Viertel des Gewinns")],
+        stein=["T15 mit 6 Mods, corrupted", "Monster Rarity ab 40 %", "Monster Effectiveness ab 29 %"],
+        var=[
+            dict(name="Günstig", titel="Mit Abyss zusammen", tabs=[(1, "Delirium Tablet", [SPLITTER, SPIEGEL], ["number of Rare Monsters"], "", f"im Schnitt {de(DELI_T * CHAOS, 0)} Chaos"), (2, "Abyss Tablet", ["Das billigste reicht"], [], "", "je 3 Chaos")],
+                 einsatz=f"{de(DELI_T * CHAOS + 6, 0)} Chaos", kosten=DELI_T + 6 / CHAOS, gewinn="knapp 3 Div pro Map", gew=None, woher="Angabe aus 70 Maps", rx=[(2, "Tablets", DE_T)]),
+            dict(name="Teuer", titel="Nur Delirium", tabs=[(3, "Delirium Tablet", [SPLITTER, SPIEGEL], ["Monster Rarity"], "", f"im Schnitt {de(DELI_T * CHAOS, 0)} Chaos")],
+                 einsatz=geld(3 * DELI_T), kosten=3 * DELI_T, gewinn="nicht gemessen", gew=None, woher="Andere Mechaniken kommen dann kaum noch", rx=[(3, "Waystones ohne Abyss", DE_W)], info="Waystone: Monster Rarity ab 40 % und Pack Size."),
+        ],
+        rx_w=[(1, "Waystones", ABD_W)], rx_t=[],
+        beute=[T("Simulacrum", "aus 300 Splittern"), T("Raven's Reflection"), T("Divine Orb", "etwa ein Viertel des Gewinns")],
+        mehr=["Raven-Touched Shard", "Tangmazu's Reliquary Key", "Concentrated Liquid Isolation", "Potent Liquid Ferocity", "Concentrated Liquid Suffering", "Concentrated Liquid Fear", "Potent Liquid Contempt", "Liquid Despair"],
+        uni=["Voices", "Megalomaniac", "Perfidy", "Collapsing Horizon", "Melting Maelstrom", "Strugglescream", "Assailum", "The Raven's Flock", "Split Personality", "Veilpiercer", "Sadist's Mercy"],
         so=["Geh durch den Spiegel und folge dem Nebel. Er zieht Richtung Boss.",
             "Lauf in jeden Fracturing Mirror auf dem Weg, aber ohne Umwege.",
             "Töte den Boss im Nebel. Nur dann kann ein Grand Mirror kommen.",
@@ -119,28 +164,44 @@ M = [
     ),
     dict(
         id="ritual", name="Ritual", farbe="#560f17", akzent="#ffb199",
-        gewinn="45 Div pro Stunde", woher="gemessen in 10 Maps", einsatz="11 Div für 10 Maps",
+        gewinn="44 Div pro Stunde", woher="gemessen in 10 Maps", einsatz="11 Div für 10 Maps",
         stein=["T15 oder T16 mit 6 Mods, corrupted", "Pack Size ab 20 %", "Monster Rarity ab 20 %"],
-        tabs=[(1, "Freedom of Faith", ["Unique, doppelt so viele Rerolls"], []),
-              (1, "Ritual Tablet", ["Deferring costs reduced Tribute", "Rerolling costs reduced Tribute"], []),
-              (1, "Ritual Tablet", ["Deferring costs reduced Tribute", "increased chance to be Omens ab 50 %"], [])],
-        rx_w=[(1, "Waystones", RI_W)], rx_t=[(2, "Tablets", RI_T)],
-        beute=[T("Omen of Whittling", "30 % des Gewinns"), T("Omen of Chance"), T("Omen of Sinistral Annulment"), T("Omen of Sinistral Erasure"), T("Omen of Dextral Annulment"), T("Omen of Dextral Erasure")],
+        var=[
+            dict(name="Günstig", titel="Kette mit Head of the King", tabs=[(1, "Freedom of Faith", ["doppelt so viele Rerolls"], []), (1, "Ritual Tablet", ["Deferring costs reduced Tribute", "Rerolling costs reduced Tribute"], [], "", "11 Chaos"),
+                       (1, "Ritual Tablet", ["Deferring costs reduced Tribute", "increased chance to be Omens ab 50 %"], [], "", "1,1 Div")],
+                 einsatz="11 Div", kosten=11, gewinn="44 Div", gew=44, woher="gemessen in 10 Maps", rx=[]),
+            dict(name="Teuer", titel="In Städten, vier Tablets", tabs=[(1, "Freedom of Faith", ["doppelt so viele Rerolls"], []), (1, "Ritual Tablet", ["rerolling Favours 3 additional times"], [], "", "8,4 Div"),
+                       (2, "Ritual Tablet", ["Deferring costs reduced Tribute", "Rerolling costs reduced Tribute"], [], "", "je 10 Chaos")],
+                 einsatz="22 Div", kosten=22, gewinn="37 Div", gew=37, woher="gemessen in 6 Maps", rx=[]),
+        ],
+        rx_w=[(1, "Waystones", RI_W)], rx_t=[(2, "Tablets", RI_T), (3, "Tablets, Defer und Reroll", '"ritual tab" "^deferr" "^rerolli"')],
+        beute=[T("Omen of Whittling", "30 % des Gewinns"), T("Omen of Sinistral Annulment", "12 % des Gewinns"), T("Omen of Dextral Annulment", "11 % des Gewinns"), T("Omen of Sinistral Erasure"), T("Omen of Dextral Erasure"), T("Omen of Chance")],
+        mehr=["Omen of the Hunt", "Omen of Secret Compartments", "Omen of Sanctification", "Omen of Reinforcements", "Omen of the Blessed", "Head of the King", "An Audience with the King", "Call of the Shadows", "Ritualistic Reliquary Key",
+              "Carved Majesty", "Carved Tenacity", "Carved Cunning", "Carved Mischief", "Mórrigan's Insight", "Catha's Brilliance"],
+        uni=RITUAL_UNI + ["Pragmatism", "Ingenuity", "From Nothing", "The Burden of Shadows", "Forgotten Warden", "Sylvan's Effigy", "Liminal Coil", "Periphery"],
         so=["Setz Head of the King am Ritual-Punkt auf dem Atlas ein. Er öffnet sechs Maps.",
             "Setz ihn neu ein, bis der Weg billigere Rerolls und mehr Tribute zeigt.",
             "Mach alle Altäre der Map fertig und öffne erst danach das Belohnungsfenster.",
             "Sichere jedes Omen ab 4 Div mit Defer und würfle weiter."],
         achtung="Behalte etwa 2.000 Tribute übrig. Sonst kannst du nach dem letzten Reroll nichts mehr sichern.",
-        atlas="Traveller’s Woe: Tainted und Spreading Darkness",
+        atlas="Traveller’s Woe auf Tainted und Spreading Darkness. Dann kommen mehr Gürtel, auch Mageblood und Headhunter.",
     ),
     dict(
         id="expedition", name="Expedition", farbe="#0d2f45", akzent="#8fd8ff",
-        gewinn="49 Div pro Stunde", woher="gemessen in 67 Maps", einsatz="15 Div für die Tablets, dann 1,2 Div pro Map",
+        gewinn="48 Div pro Stunde", woher="gemessen in 67 Maps", einsatz="15 Div für die Tablets, dann 1,2 Div pro Map",
         stein=["T15 mit 8 Mods", "Monster Effectiveness ab 29 %", "viel Item Rarity"],
-        tabs=[(3, "Irradiated Tablet", ["1 additional random Modifier"], ["je einmal Effectiveness, number of Rare Monsters und Rarity of Items"])],
-        tab_info="Unter 1 Div: drei Irradiated Tablets nur mit Monster Effectiveness und Rarity of Items. Das bringt gut 5 Div pro Stunde.",
-        rx_w=[(1, "Waystones", EX_W)], rx_t=[(2, "Tablets, teuer", '"nal random"'), (3, "Tablets, günstig", '"^monsters h" "y of items f|r of rare"')],
-        beute=[T("Divine Orb", "37 % des Gewinns"), T("Perfect Exalted Orb", "16 % des Gewinns"), T("Perfect Flux", "sehr selten"), T("Fracturing Orb"), T("Perfect Chaos Orb"), T("Astrid's Creativity")],
+        var=[
+            dict(name="Günstig", titel="Zum Anfangen", tabs=[(3, "Irradiated Tablet", [EFF, "Rarity of Items found"], [])],
+                 einsatz="unter 1 Div", kosten=1, gewinn="gut 5 Div", gew=5, woher="Angabe, nicht gemessen", rx=[(2, "Tablets", '"^monsters h" "y of items f|r of rare"')]),
+            dict(name="Teuer", titel="Mehr Mods auf jeder Map", tabs=[(1, "Irradiated Tablet", ["1 additional random Modifier", EFF], [], "", "8,3 Div"), (1, "Irradiated Tablet", ["1 additional random Modifier", "number of Rare Monsters"], [], "", "4,5 Div"),
+                       (1, "Irradiated Tablet", ["1 additional random Modifier", "Rarity of Items found"], [], "", "2,5 Div")],
+                 einsatz="15 Div", kosten=15, gewinn="48 Div", gew=48, woher="gemessen in 67 Maps", rx=[(3, "Tablets, teuer", '"nal random"')]),
+        ],
+        rx_w=[(1, "Waystones", EX_W)], rx_t=[],
+        beute=[T("Divine Orb", "38 % des Gewinns"), T("Perfect Exalted Orb", "15 % des Gewinns"), T("Perfect Flux", "einmal in 67 Maps"), T("Chaos Orb", "6 % des Gewinns"), T("Perfect Chaos Orb", "3 % des Gewinns"), T("Fracturing Orb")],
+        mehr=["Aldur's Legacy", "Uhtred's Exodus", "Uhtred's Augury", "Uhtred's Omen", "Uhtred's Rite", "Vorana's Siege", "Medved's Felling", "Olroth's Hubris", "Olroth's Conviction", "Emergent Vigour", "Emergent Protection", "Emergent Possibility", "Emergent Instinct",
+              "Astrid's Creativity", "Cadigan's Epiphany", "Serle's Triumph", "Olroth's Reliquary Key"],
+        uni=["Runeseeker's Call", "Twisted Empyrean", "Svalinn", "Olroth's Resolve", "Heroic Tragedy", "Olrovasara", "Keeper of the Arc"],
         so=["Öffne ein Expedition Logbook und reise zu der Grand Expedition, zu der es führt.",
             "Schau zuerst auf die Remnants. Viele Runen und eine lila Rune bedeuten meist gute Beute.",
             "Nichts Gutes dabei? Zünde eine Sprengladung und geh zur nächsten Map.",
@@ -155,6 +216,7 @@ M = [
         tabs=[(3, "Temple Tablet", ["chance to gain an additional Crystal"], ["number of Rare Monsters", EFF])],
         rx_w=[], rx_t=[(2, "Tablets", '"temple tab" "nal crystal"')],
         beute=[T("Orb of Extraction"), T("Vaal Catalysing Infuser"), T("Architect's Orb", "aus der Corruption Chamber"), T("Vaal Cultivation Orb", "aus der Sacrificial Chamber"), T("Core Destabiliser", "aus dem Alchemy Lab"), T("Crystallised Corruption", "aus Thaumaturgy")],
+        mehr=["Atziri's Communion", "Zerphi's Infamy", "Guatelitzi's Thesis", "Jiquani's Thesis", "Quipolatl's Thesis", "Vaal Blacksmith's Infuser", "Kamasa's Orb of Sacrifice"], uni=[],
         so=["Sammle in jeder Map Energized Crystals. Sechs Stück reichen für einen Lauf.",
             "Bau einen geraden Weg nur aus „Path“-Feldern bis zu Atziri.",
             "Leg die guten Räume neben den Weg und bring sie auf Stufe 3.",
@@ -168,7 +230,8 @@ M = [
         stein=["Drei Mods reichen", "Damit passen zwei Tablets"],
         tabs=[(1, "Overseer Tablet", ["contains an additional Essence"], []), (1, "Irradiated Tablet", ["contains an additional Essence"], [], "Beliebiges Tablet")],
         rx_w=[], rx_t=[(2, "Tablets", '"nal essence"')],
-        beute=[T("Divine Orb", "69 % des Gewinns"), T("Essence of Horror", "nur mit Vaal Orb"), T("Essence of Hysteria", "nur mit Vaal Orb"), T("Essence of the Breach"), T("Perfect Essence of Battle"), T("Perfect Essence of Haste")],
+        beute=[T("Divine Orb", "67 % des Gewinns"), T("Perfect Essence of Battle", "15 % des Gewinns"), T("Essence of Horror", "nur mit Vaal Orb"), T("Essence of Hysteria", "nur mit Vaal Orb"), T("Essence of the Breach"), T("Perfect Essence of Haste")],
+        mehr=[], uni=[],
         so=["Nutze eine Vaal Orb auf schlechte Essences wie Ice oder Flames.",
             "Nutze einen Exalted Orb auf alle anderen, dann bekommst du eine mehr.",
             "Tausche drei unbeliebte an der Forgemaster’s Bench gegen eine zufällige."],
@@ -184,13 +247,14 @@ M = [
         tab_info="Nur für normale Boss-Maps. In Citadels sind die Tablets fast egal.",
         rx_w=[(1, "Waystones", '"le: 0" "p chance: .\\d\\d\\d"')], rx_t=[(2, "Tablets", '"overseer tab" "y of items d|^uniq"')],
         beute=[T("Ancient Crisis Fragment", "Iron Citadel, blauer Strahl"), T("Faded Crisis Fragment", "Copper Citadel, oranger Strahl"), T("Weathered Crisis Fragment", "Stone Citadel, roter Strahl"),
-               T("Origin Core", "aus Origin Spark und Origin Cradle"), T("The Arbiter's Reliquary Key", "sehr selten")],
+               T("Origin Core", "aus Origin Spark und Origin Cradle")],
+        mehr=["Her Declaration", "Seraph's Heart", "The Arbiter's Reliquary Key"], uni=["Morior Invictus", "Sine Aequo", "Solus Ipse", "Prism of Belief", "Sacred Flame", "Ab Aeterno", "The Ordained", "Immaculate Adherence"],
         so=["Erkunde den Atlas in eine Richtung und nutze die Towers.",
             "Geh zu jedem roten, blauen und orangen Lichtstrahl. Dort steht eine Citadel.",
             "Ein glatter oranger Strahl zeigt die Halls mit Origin Spark und Origin Cradle.",
             "Verkauf die Fragmente."],
-        achtung="Kämpf nicht selbst gegen den Arbiter of Ash. Das kostet im Schnitt 5 Div pro Stunde.",
-        atlas="The Aberration bringt 18 Div pro Stunde, Kulemak 14. Beides ist berechnet, nicht gespielt.", atlas_titel="Andere Bosse, die sich lohnen",
+        achtung="Kämpf nicht selbst gegen den Arbiter of Ash. Das kostet im Schnitt 11 Div pro Stunde.",
+        atlas="The Aberration bringt 16 Div pro Stunde, Kulemak 10. Beides ist berechnet, nicht gespielt.", atlas_titel="Andere Bosse, die sich lohnen",
     ),
     dict(
         id="tablets", name="Tablets farmen", farbe="#37322b", akzent="#ecd6b4",
@@ -199,7 +263,8 @@ M = [
         tabs=[(3, "Irradiated Tablet", ["Quantity of Waystones found ab 30 %", EFF], [])],
         rx_w=[(1, "Waystones", '"le: 0" "p chance: .\\d\\d\\d" "iveness: .(29|[3-9]\\d)"')],
         rx_t=[(2, "Tablets zum Benutzen", FARM_T), (3, "Tablets zum Verkaufen", '"nal random|nal rogue|nal crystal|s 3 additional t|spawn 2 add|d in ice|nal verisium r"')],
-        beute=[T("Ritual Tablet", "mit 3 zusätzlichen Rerolls", "um 8,5 Div"), T("Irradiated Tablet", "mit 1 additional random Modifier", "2,5 bis 8 Div"), T("The Grand Project"), T("Visions of Paradise"), T("Unforeseen Consequences")],
+        beute=[T("Ritual Tablet", "mit 3 zusätzlichen Rerolls", "um 8,5 Div"), T("Irradiated Tablet", "mit 1 additional random Modifier", "2,5 bis 8 Div")],
+        mehr=[], uni=["The Grand Project", "Anoint in Blood", "Visions of Paradise", "Unforeseen Consequences", "Freedom of Faith", "Wraeclast Besieged"],
         so=["Räum die Map komplett. Jede Mechanik lässt ihre eigene Tablet-Sorte fallen.",
             "Nutze auf normale Tablets Orb of Transmutation und Orb of Augmentation.",
             "Guter Mod dabei? Dann Regal Orb und Exalted Orb, bis vier Mods drauf sind.",
@@ -213,7 +278,8 @@ M = [
         stein=["T15 mit 6 Mods", "Wenig Supplies? T1 mit 6 Mods kostet nur ein Fünftel"],
         tabs=[(3, "Irradiated Tablet", ["Quantity of Waystones found ab 30 %", EFF], [])],
         rx_w=[], rx_t=[(2, "Tablets", FARM_T)],
-        beute=[T("Sovereign Iron"), T("Eternal Gold"), T("Undying Hide"), T("Sevira's Second Signet"), T("Sevira's Third Signet"), T("Sevira's First Signet")],
+        beute=[T("Sevira's First Signet", "Rathmire"), T("Sevira's Second Signet", "Lazarin"), T("Sevira's Third Signet", "Morukoa"), T("Sovereign Iron"), T("Eternal Gold"), T("Undying Hide")],
+        mehr=["Silas' Hunger", "Sevira's Devotion", "Hyrri's Draw", "Lundara's Gale", "Auric Gold", "Sanguine Iron", "Bloodvial of Eldra", "Bloodvial of Komaki"], uni=["Pale Sovereign's Demand", "Belmund's Bane", "Cradle of Blood"],
         so=["Greif Felder mit gekreuzten Schwertern an.",
             "Öffne danach mit „Beckon a Warlord“ ein Start-Castle neu. Das klappt bei etwa jedem zweiten Feld, bei brennenden Schwertern immer.",
             "Sind alle drei Castles offen, greif keine weiteren Felder an.",
@@ -228,8 +294,8 @@ KACHEL = {"delirium": "knapp 3 Div pro Map", "tablets": "2,5 bis 8 Div pro Treff
 IDOLE = dict(
     id="idole", name="Idole", farbe="#2c3a10", akzent="#d6e87c",
     gruppen=[
-        ("Vom Bodach, dem Ritual-Boss", [T("Carved Majesty", "etwa 2 % pro Kampf"), T("Carved Tenacity", "etwa 1 % pro Kampf"), T("Mórrigan's Insight", "etwa 5 % pro Kampf"), T("Carved Cunning")]),
-        ("Von Monstern mit Azmeri Spirit", [T("Idol of Ralakesh"), T("Bat Idol"), T("Idol of Greust"), T("Primate Idol"), T("Idol of Sirrius")]),
+        ("Vom Bodach, dem Ritual-Boss", ["Carved Majesty", "Carved Tenacity", "Carved Cunning", "Carved Mischief", "Mórrigan's Insight", "Catha's Brilliance"]),
+        ("Von Monstern mit Azmeri Spirit", ["Azmeri Reliquary Key", "Idol of Ralakesh", "Bat Idol", "Idol of Greust", "Primate Idol", "Idol of Sirrius", "Rite of Passage"]),
     ],
     so=["Bodach: Fünf Call of the Shadows öffnen den Kampf. Er bringt etwa 7 Div pro Stunde, berechnet.",
         "Azmeri: Lass den Spirit durch die Gruppen fliegen, bis er ein seltenes Monster oder den Boss besetzt.",
@@ -238,6 +304,86 @@ IDOLE = dict(
     atlas="Spirit-Touched Spoils: 50 % mehr Chance auf Idole",
     rx=[(2, "Tablets mit Azmeri Spirits", '"azmeri spir"')],
 )
+
+# ---------- Tipps zu den Items ----------
+# Name oder "kapitel:Name" -> (woher, [worauf achten], Bild)
+_LETZTES = "Meist vom letzten Rare am Ende einer Abyssal Depths. An der Oberfläche selten, von Rares mit Amanamu's Void, Kurgal's Final Gasp oder Ulaman's Legion."
+_TRUHE = "Aus der großen Truhe am Ende einer Abyssal Depths."
+_KNOCHEN = "Vessel of Kulemak. Jeder Kampf bringt einen von drei Knochen: Jawbone, Rib oder Collarbone. In Maps selten."
+_XESHT = "Xesht, der Boss hinter dem Breachlord Sac. Sehr selten."
+_HAND = "Ab halbem Leben schlagen fünf Hände nacheinander zu. Dann nur ausweichen, nicht angreifen."
+_FAVOUR = "Belohnungsfenster im Ritual, erst ab Map-Level 79."
+_DEFER = "Reicht dein Tribute nicht, sichere es mit Defer für etwa 10 %. Es kommt später billiger wieder."
+_LIQUID = "Von Kosis und Omniphobia im Nebel und nach jeder Welle im Simulacrum."
+_OLROTH = "Olroth, Boss in Expeditions mit Logbook. Selten."
+_ABERR = "The Aberration. Sehr selten."
+_LOGBUCH = "Olroth's Saga holt Olroth sicher in die nächste Logbook-Region."
+_BODACH = "The Bodach, der Ritual-Boss"
+_AZMERI = "Von Monstern, die ein Azmeri Spirit berührt oder besetzt hat."
+TIPPS = {
+    "Omen of Light": (_LETZTES, ["Ein Rare mit Amanamu's Void steht in einer schwarzen Wolke, der Shroud.", "Geh raus, lass es nachkommen und töte es erst draußen. Du triffst es nur, wenn ihr beide drin oder beide draußen seid.",
+                      "Halte deine Minions zurück. Stirbt es in der Wolke, kommt nur Omen of the Liege.", "Seit 1.0 ist die Chance auch draußen klein. Wird es zu gefährlich, töte es dort, wo du sicher bist."], "shroud"),
+    "Omen of Abyssal Echoes": (_LETZTES, ["Es gilt dieselbe Regel wie bei Omen of Light: Rares mit schwarzer Wolke erst draußen töten."], "shroud"),
+    "Kulemak's Invitation": ("Immer von Tasgul im Lightless Void und von Vandroth in der Dark Domain.", ["Beide erscheinen nur in Maps ab Level 78.", "Vandroth macht fast nur Cold Damage, Tasgul Physical, Fire und Chaos.", "Mit dem Waystone-Mod „Abysses lead to an Abyssal Boss“ kommt einer sicher."]),
+    "Tecrod's Gaze": (_TRUHE, ["Die Truhe geht erst auf, wenn das letzte Rare tot ist.", "Stirbst du vorher, ist sie weg."]), "Amanamu's Gaze": (_TRUHE, ["Die Truhe geht erst auf, wenn das letzte Rare tot ist."]),
+    "Ulaman's Gaze": (_TRUHE, ["Die Truhe geht erst auf, wenn das letzte Rare tot ist."]), "Kurgal's Gaze": (_TRUHE, []), "Amanamu's Tithe": (_TRUHE, ["Lineage Support, sehr selten."]), "Kurgal's Leash": (_TRUHE, ["Lineage Support, sehr selten."]),
+    "Ancient Jawbone": (_KNOCHEN, ["Für den Kampf brauchst du eine Kulemak's Invitation."]), "Ancient Collarbone": (_KNOCHEN, []), "Ancient Rib": (_KNOCHEN, []),
+    "The Master's Reach": ("Vessel of Kulemak mit voller Kraft. Der seltenste Drop.", ["Stiehl erst allen drei Liches die Kraft und wähle dann „Return the Finger“."]),
+    "Undying Hate": ("Vessel of Kulemak, nur mit voller Kraft. Selten.", ["Stiehl erst allen drei Liches die Kraft und wähle dann „Return the Finger“."]),
+    "Heart of the Well": ("Rogue Exile, der direkt neben einer Abyss steht und als Lichborn zurückkommt.", ["Hinlocken bringt nichts. Es zählt nur, wer schon dort steht.", "Der Preis hängt stark an den Mods, also einzeln nachsehen."]),
+
+    "breach:Breach Tablet": ("", ["„spawn additional Rare Monsters“ rollt 1 oder 2. Nimm nur 2.", "Auf ein Tablet passen zwei Breach-Mods, zum Beispiel Wombgifts und die Rares."]),
+    "Wraeclast Besieged": ("", ["„spawn additional Rare Monsters“ rollt von 2 bis 5. Nimm nur 4 oder 5.", "Die Pack Size rollt von 20 % weniger bis 10 % mehr. Weniger Abzug ist besser."]),
+    "Breachlord Sac": ("Tul und Esh in der Hive Colony, manchmal auch in normalen Hives.", ["Lauf direkt zu Tul und Esh, die Hive Fortress kannst du auslassen.", "Verkauf ihn, wenn du nicht gegen Xesht kämpfst."]),
+    "Breachstone": ("Aus einem Revelatory Wombgift am Genesis Tree. Den bekommst du für 300 Breach Splinter.", ["Setz sie im Atlas auf eine leere Breach-Gegend. Dort erscheint ein Stronghold."]),
+    "breach:Divine Orb": ("Vor allem von den Rares, die in der Mitte kommen, wenn die Breach stabil ist. Dazu aus dem Genesis Tree.", ["Mehr Rares heißt mehr Orbs. Darum lohnt sich „spawn 2 additional Rare Monsters“."]),
+    "breach:Perfect Exalted Orb": ("Von den Rares in der Mitte der Breach.", []),
+    "Refined Necrotic Catalyst": ("Aus Lavish Wombgifts am Genesis Tree, mit den Punkten für Jewel-Catalysts.", ["Stell Breeding Program auf Lavish Wombgift."]),
+    "Uul-Netol's Embrace": (_XESHT, [_HAND]), "Tul's Stillness": (_XESHT, [_HAND]), "Xoph's Pyre": (_XESHT, [_HAND]), "Esh's Radiance": (_XESHT, [_HAND]), "Xesht's Reliquary Key": (_XESHT, [_HAND]), "Controlled Metamorphosis": ("Xesht, der Boss hinter dem Breachlord Sac. Selten.", [_HAND]),
+    "Skin of the Loyal": (_XESHT, []), "Breachlord's Rift": ("Tul und Esh in der Hive Colony. Selten.", []), "Breachlord's Amalgam": ("Tul und Esh in der Hive Colony. Selten.", []), "Esh's Prowess": ("Tul und Esh in der Hive Colony. Selten.", []), "Tul's Avalanche": ("Tul und Esh in der Hive Colony. Selten.", []),
+
+    "Simulacrum": ("300 Simulacrum Splinters. Sie fallen im Nebel, vor allem von Rares und Bossen.", ["Bring den Nebel einer Gegend auf 100 %, dann wird dort eine Map gratis zum Simulacrum."]),
+    "Raven's Reflection": ("Sicher nach Welle 7 im Simulacrum, manchmal sogar zwei.", ["Behalte die erste. Du brauchst sie für die Quest."]),
+    "Raven-Touched Shard": ("The Raven Trickster, etwa 2,5 % pro Kampf.", ["Jeder Kampf kostet eine Raven's Reflection."]), "Tangmazu's Reliquary Key": ("Simulacrum nach Welle 7, unter 1 %.", []),
+    "Voices": ("Simulacrum nach Welle 7, etwa 1 %.", []), "Megalomaniac": ("Simulacrum nach Welle 7.", ["Der Preis gilt für zwei Mods. Mit drei Mods ist er viel seltener und teurer."]),
+    "Concentrated Liquid Isolation": (_LIQUID, []), "Potent Liquid Ferocity": (_LIQUID, []), "Concentrated Liquid Suffering": (_LIQUID, []),
+
+    **{n: (_FAVOUR, ["Kostet etwa 10.000 bis 18.000 Tribute.", _DEFER]) for n in ("Omen of Sinistral Annulment", "Omen of Dextral Annulment", "Omen of Sinistral Erasure", "Omen of Dextral Erasure", "Omen of Chance")},
+    "Omen of Whittling": (_FAVOUR, ["Kostet etwa 3.500 bis 6.500 Tribute.", _DEFER]),
+    "Omen of the Hunt": ("Belohnungsfenster im Ritual.", ["Wird kaum gehandelt. Schau vor dem Verkauf nach dem Preis.", _DEFER]), "Omen of Secret Compartments": ("Belohnungsfenster im Ritual.", ["Wird kaum gehandelt. Schau vor dem Verkauf nach dem Preis.", _DEFER]),
+    "Head of the King": ("King in the Mists, immer.", ["Opfere übriges Tribute. Ist der Balken voll, bekommst du An Audience with the King und damit den Kampf."]),
+    "Ritualistic Reliquary Key": ("King in the Mists, etwa 0,5 %.", []), "Pragmatism": ("King in the Mists, etwa 6 %.", []),
+    "Carved Majesty": (_BODACH + ", etwa 2 % pro Kampf.", ["Fünf Call of the Shadows öffnen den Kampf."]), "Carved Tenacity": (_BODACH + ", etwa 1 % pro Kampf.", []), "Mórrigan's Insight": (_BODACH + ", etwa 5 % pro Kampf.", []),
+
+    "expedition:Divine Orb": ("Belohnung auf Remnants, bis zu 10 auf einmal, und aus den gelben Währungstruhen.", ["Lass keine gelbe Truhe liegen."]),
+    "expedition:Perfect Exalted Orb": ("Belohnung auf Remnants und aus Währungstruhen.", []), "Perfect Flux": ("Belohnung auf Remnants, sehr selten.", []),
+    "Aldur's Legacy": ("Belohnung auf Remnants mit bestimmten Runen. Sehr selten.", []), "Astrid's Creativity": ("Belohnung auf Remnants.", []), "Cadigan's Epiphany": ("Belohnung auf Remnants.", []),
+    "Uhtred's Exodus": (_OLROTH, [_LOGBUCH]), "Uhtred's Augury": (_OLROTH, [_LOGBUCH]), "Uhtred's Omen": (_OLROTH, [_LOGBUCH]), "Olroth's Reliquary Key": (_OLROTH, [_LOGBUCH]), "Svalinn": (_OLROTH, [_LOGBUCH]),
+    "Vorana's Siege": ("Medved, Boss in Expeditions mit Logbook. Selten.", []), "Medved's Felling": ("Vorana, Boss in Expeditions mit Logbook. Selten.", []),
+    "Emergent Vigour": (_ABERR, []), "Emergent Protection": (_ABERR, []), "Emergent Possibility": (_ABERR, []), "Twisted Empyrean": (_ABERR, ["Für den Kampf brauchst du einen Shattered Triskelion von Olroth."]),
+    "Runeseeker's Call": ("Uhtred lässt selten eine Depleted Mana Rune fallen. Lade sie mit 10.000 Mana auf und bring sie zu Farrow.", ["Geht nur einmal pro Charakter."]),
+
+    "Atziri's Communion": ("Atziri im Vaal Temple. Extrem selten.", []), "Zerphi's Infamy": ("Atziris Truhenraum im Vaal Temple, nachdem du sie besiegt hast.", []),
+    "Core Destabiliser": ("Alchemy Lab im Tempel, auf Stufe 3.", ["Nutze ihn auf einen Soul Core. Mit Glück wird daraus einer der teuren Thesis Soul Cores."]),
+    **{n: ("Entsteht manchmal, wenn du einen Core Destabiliser auf einen Soul Core nutzt.", []) for n in ("Guatelitzi's Thesis", "Jiquani's Thesis", "Quipolatl's Thesis")},
+    "Architect's Orb": ("Corruption Chamber im Tempel, auf Stufe 3.", []), "Vaal Cultivation Orb": ("Sacrificial Chamber im Tempel, auf Stufe 3.", []), "Crystallised Corruption": ("Thaumaturgy im Tempel, auf Stufe 3.", []),
+
+    "Essence of Horror": ("Vaal Orb auf ein Essence-Monster. Glückssache.", []), "Essence of Hysteria": ("Vaal Orb auf ein Essence-Monster. Glückssache.", []),
+    "Ancient Crisis Fragment": ("Boss der Iron Citadel, blauer Strahl im Atlas.", ["Mehr Waystone Drop Chance gibt eine Chance auf ein zweites."]), "Faded Crisis Fragment": ("Boss der Copper Citadel, oranger Strahl im Atlas.", []), "Weathered Crisis Fragment": ("Boss der Stone Citadel, roter Strahl im Atlas.", []),
+    "Origin Core": ("Origin Spark und Origin Cradle zusammengesetzt. Beide gibt es in den Halls, glatter oranger Strahl.", ["Verkauf ihn. Der Kampf gegen den Arbiter of Divinity macht im Schnitt Verlust."]),
+    "Her Declaration": ("The Arbiter of Divinity. Sehr selten.", []), "Seraph's Heart": ("The Arbiter of Divinity. Sehr selten.", []), "The Arbiter's Reliquary Key": ("The Arbiter of Ash. Sehr selten.", []), "Morior Invictus": ("The Arbiter of Ash, einer seiner häufigen Drops.", []),
+
+    "Sevira's First Signet": ("Eldra im Castle Rathmire.", []), "Sevira's Second Signet": ("Rithva im Castle Lazarin.", []), "Sevira's Third Signet": ("Laukoto im Castle Morukoa.", []),
+    "Hyrri's Draw": ("Laukoto im Castle Morukoa. Selten.", []), "Lundara's Gale": ("Rithva im Castle Lazarin. Selten.", []),
+    **{n: ("Sevira, der Boss hinter den drei Signets. Selten.", ["Der Kampf kostet alle drei Signets."]) for n in ("Silas' Hunger", "Sevira's Devotion", "Pale Sovereign's Demand", "Belmund's Bane", "Cradle of Blood")},
+
+    "Azmeri Reliquary Key": (_AZMERI + " Extrem selten.", []), "Rite of Passage": (_AZMERI + " Sehr selten.", ["Lass den Spirit ein Rare oder den Boss besetzen."]),
+    **{n: (_AZMERI, ["Töte erst die berührten Monster und das besetzte zum Schluss."]) for n in ("Idol of Ralakesh", "Bat Idol", "Idol of Greust", "Primate Idol", "Idol of Sirrius")},
+}
+for _n, _t in RITUAL_TYP.items():
+    TIPPS[_n] = (f"Zufällig im Belohnungsfenster vom Ritual, am ehesten im {_t}-Ritual. Kann auch überall sonst fallen.", [_DEFER])
+TIPPS["Mageblood"] = ("Belohnungsfenster im Tainted-Ritual, extrem selten. Mit dem Atlas-Punkt Hour of the Nameless auch in der Kette mit Head of the King.", ["Behalte immer 2.000 Tribute übrig, damit du ihn mit Defer sichern kannst."])
+TIPPS["Headhunter"] = ("Belohnungsfenster im Tainted-Ritual, extrem selten. Kann auch überall sonst fallen.", ["Behalte immer 2.000 Tribute übrig, damit du ihn mit Defer sichern kannst."])
 
 # ---------- Info ----------
 # Name, normale Map, Nebel-Gebiet, Waystone, Taste, Regex
@@ -266,9 +412,11 @@ IM_TEXT = ["Kulemak's Invitation", "Breachlord Sac", "Breachstone", "Head of the
 def icons_noetig():
     """Alle Itemnamen, fuer die icons.json ein Bild haben muss."""
     s = {"Waystone"} | {x.replace("Orbs", "Orb") for x in IM_TEXT} | {g[0] for g in GRUND} | {x[2] for x in STASH}
+    s |= {"Omen of the Liege", "Chaos Orb", "Divine Orb"}
     for m in M:
-        s |= {t[1] for t in m["tabs"]} | {b[0] for b in m["beute"]}
+        s |= {t[1] for v in m.get("var", [m]) for t in v["tabs"]} | {b[0] for b in m["beute"] + m.get("uni_fest", [])}
+        s |= {n for n in m["mehr"] if n in P} | {n for n in m["uni"] if unique(n)}
         if m.get("mix"): s |= {n for _, n in m["mix"]["normal"] + m["mix"]["nebel"]}
-    for _, b in IDOLE["gruppen"]: s |= {x[0] for x in b}
+    for _, b in IDOLE["gruppen"]: s |= {n for n in b if n in P}
     for _, a, b, *_ in MISCHEN: s |= {n for _, n in a + b}
     return sorted(s)

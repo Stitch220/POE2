@@ -1,6 +1,6 @@
 # Farming-Plan als Webseite
 
-- `inhalt.py`: alle Texte, Regexe und Tablet-Empfehlungen
+- `inhalt.py`: alle Texte, Regexe, Tablet-Empfehlungen und Tipps zu den Items
 - `bilder.py`: die Zeichnungen
 - `icons.json`: die kleinen Item-Icons (gehören Grinding Gear Games)
 - `preise.py`: holt die Preise von poe.ninja
@@ -10,3 +10,5 @@
 Klappt der Abruf einmal nicht, bleibt die letzte Seite online. Items ohne neuen Preis behalten den letzten bekannten.
 
 Stündlich neu sind nur die Preise. Die Gewinne pro Stunde sind Messwerte von Farm of Exile und ändern sich erst, wenn jemand `inhalt.py` anpasst.
+
+Bei „Selten“ und „Uniques“ erscheint ein Item nur, wenn es gerade mindestens 1 Div wert ist. Die Grenze steht in `inhalt.py` (`AB`). Neue Items brauchen dort einen Eintrag und ein Bild in `icons.json`, sonst werden sie ausgelassen.
