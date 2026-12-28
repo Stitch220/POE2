@@ -2,6 +2,7 @@
 
 - `inhalt.py`: alle Texte, Regexe und Tablet-Empfehlungen
 - `bilder.py`: die Zeichnungen
+- `icons.json`: die kleinen Item-Icons (gehören Grinding Gear Games)
 - `preise.py`: holt die Preise von poe.ninja
 - `bauen.py`: baut daraus die fertige Seite
 - `.github/workflows/seite.yml`: macht das bei GitHub jede Stunde von allein
