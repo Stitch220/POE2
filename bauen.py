@@ -175,31 +175,28 @@ def wahl(w):
     return f'<div class="mix"><h3>{e(w["titel"])}</h3><div class="wa">' + "".join(f'<div><span class="lab">{e(a)}</span><b>{e(b)}</b><p>{e(c)}</p></div>' for a, b, c in w["karten"]) + f'</div><p class="info">{e(w["info"])}</p></div>'
 
 
-def zeile(typ, i, z):
-    """Eine Zeile der Tafel: Mods links, Preis und Live-Preis rechts. Der Tipp landet wie bei den Items unten auf der Seite."""
-    kennung = f"t-tafel-{slug(typ)}-{i}"
-    TIPP_HTML[kennung] = f'<h4>{ic(typ, "k")}{e(ap(z["mods"][0]))}</h4><ul>{"".join(f"<li>{e(ap(x))}</li>" for x in z["tipp"])}</ul><p class="r"><kbd>R</kbd> öffnet den Live-Preis</p>'
-    erster, *rest = z["mods"]
-    wann, _, zahl = z["preis"].partition(": ") if z["alt"] else ("", "", z["preis"])
-    preis = f'<strong class="alt"><small>{e(wann)}</small>{e(zahl)}</strong>' if z["alt"] else f'<strong{"" if zahl else " class=leer"}>{e(zahl or "Preis offen")}</strong>'
-    kopf = f"<mark>{e(erster)}</mark>" if not z.get("uni") else f"<b>{e(ap(erster))}</b>"
-    return f'''<li tabindex="0" data-t aria-describedby="{kennung}"><div>{ic(erster, "k") if z.get("uni") else ""}<p>{kopf}</p>{"".join(f"<p><i>+</i> {e(x)}</p>" for x in rest)}{f"<small>Noch besser mit {e(z['gut'])}</small>" if z["gut"] else ""}</div><div class="pr">{preis}<a href="{e(z["link"])}" target="_blank" rel="noopener" data-live tabindex="-1">Live-Preis</a></div></li>'''
+def zeile(kennung, typ, z, link, rahmen=False):
+    """Ein Mod auf der Tafel. Der Tipp landet wie bei den Items unten auf der Seite, darin steckt auch der Link zu den Angeboten."""
+    TIPP_HTML[kennung] = f'<h4>{ic(typ, "k")}{e(ap(z["mods"][0]))}</h4><ul>{"".join(f"<li>{e(ap(x))}</li>" for x in z["tipp"])}</ul><p class="r"><kbd>R</kbd><a href="{e(link)}" target="_blank" rel="noopener" data-live>Aktuelle Angebote ansehen</a></p>'
+    return f'<li{" class=fr" if rahmen else ""} tabindex="0" data-t aria-describedby="{kennung}">' + "".join(f"<p>{'<i>+</i> ' if i else ''}{e(x)}</p>" for i, x in enumerate(z["mods"])) + "</li>"
 
 
 def tafel(d):
-    """Gesuchte Mods pro Tablet-Sorte: oben mit Preis, darunter ohne verlaesslichen Preis, zum Schluss alles unter der Grenze."""
-    def karte(typ, zeilen, titel=""):
-        return f'<li class="ka"><h4>{ic(typ)}{e(titel or typ)}</h4><ul>{"".join(zeile(typ, f"u{i}" if titel else i, z) for i, z in enumerate(zeilen))}</ul></li>'
-    mit_link = lambda typ, l: [dict(z, link=handel(typ, z["suche"])) for z in l]
-    uni = sorted((n for n in T_UNI if n in BILDER and unique(n) and unique(n)[1] * CHAOS >= AB_T_CHAOS), key=lambda n: -unique(n)[1])
-    uni = [dict(mods=[n], preis=geld(unique(n)[1]), alt=False, gut="", tipp=T_UNI[n], link=handel(name=n), uni=True) for n in uni]
-    klein = "".join(f'<li>{ic(t, "k")}<span><b>{e(t.replace(" Tablet", ""))}</b> {e(x)}</span><b>{c} Chaos</b></li>' for t, x, c in d["klein"])
-    titel, mod, text, dazu = d["jede"]
-    return f'''<div class="tafel"><div class="tk"><div><h3>{e(d["titel"])}</h3><p>{e(d["text"])}</p></div><div class="kn">{"".join(knopf("Tablets farmen", *x) for x in d["rx"])}</div></div>
-<h3 class="tz">Preis bekannt <small>vom {MESS_STAND}, Uniques laut poe.ninja</small></h3><ul class="kas">{"".join(karte(t, mit_link(t, l)) for t, l in d["jetzt"])}{karte("Irradiated Tablet", uni, "Unique Tablets") if uni else ""}</ul>
-<div class="jede"><b>{e(titel)}: <mark>{e(mod)}</mark></b><p>{e(text)}</p><p>{e(dazu)}</p></div>
-<h3 class="tz">Gesucht, aber noch ohne sicheren Preis <small>gestrichelt: Preis aus einer alten Liga, heute kann er ganz anders sein</small></h3><ul class="kas">{"".join(karte(t, mit_link(t, l)) for t, l in d["offen"])}</ul>
-<h3 class="tz">Unter {AB_T_CHAOS} Chaos <small>selbst benutzen oder drei gegen ein neues tauschen</small></h3><ul class="klein">{klein}</ul></div>'''
+    """Gesuchte Mods pro Tablet-Sorte ohne Preise. Weisser Rahmen: bringt mindestens 1 Div. Darunter die Unique Tablets ab der Grenze."""
+    def karte(typ, stark, rest, regel):
+        z = [zeile(f"t-tafel-{slug(typ)}-{i}", typ, x, handel(typ, x["suche"]), i < len(stark)) for i, x in enumerate(stark + rest)]
+        return f'<li class="ka"><h4>{ic(typ)}{e(typ.replace(" Tablet", ""))}</h4><ul>{"".join(z)}</ul><p class="re">{e(regel)}</p></li>'
+    uni = []
+    for n in sorted((n for n in T_UNI if n in BILDER and unique(n) and unique(n)[1] * CHAOS >= AB_T_CHAOS), key=lambda n: -unique(n)[1]):
+        k = f"t-tafel-{slug(n)}"
+        zeile(k, n, dict(mods=[n], tipp=T_UNI[n]), handel(name=n))
+        uni.append(f'<li tabindex="0" data-t aria-describedby="{k}">{ic(n)}<span><b>{e(ap(n))}</b><small>{e(unique(n)[0])}</small></span><strong>{e(geld(unique(n)[1]))}</strong></li>')
+    titel, dazu, text = d["jede"]
+    return f'''<div class="tafel"><div class="tk"><div><h3>{e(d["titel"])}</h3><p><b class="fr">Weißer Rahmen</b>{e(d["rahmen"])}</p><p><b>Ohne Rahmen</b>{e(d["ohne"])}</p></div><div class="kn">{"".join(knopf("Tablets farmen", *x) for x in d["rx"])}</div></div>
+<div class="jede"><h4>{e(titel)}</h4><ul>{"".join(f"<li>{e(x)}</li>" for x in dazu)}</ul><p>{e(text)}</p></div>
+<p class="hin">{e(d["beleg"])} <kbd>F</kbd> zeigt zu jedem Mod, wie hoch er rollt, <kbd>R</kbd> öffnet dann die aktuellen Angebote.</p>
+<ul class="kas">{"".join(karte(*x) for x in d["sorten"])}</ul>
+{f'<h3 class="tz">Unique Tablets ab {AB_T_CHAOS} Chaos</h3><ul class="beute tu">{"".join(uni)}</ul>' if uni else ""}</div>'''
 
 
 def sektion(m):
@@ -280,19 +277,19 @@ kbd{display:inline-grid;flex:none;place-items:center;width:28px;height:28px;back
 .fakt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 40px}.fakt.zwei{grid-template-columns:repeat(2,minmax(0,1fr))}.fakt li{display:flex;gap:14px;align-items:flex-start;line-height:1.3}
 .mis li{display:grid;grid-template-columns:minmax(0,.8fr) 172px 172px minmax(0,1.2fr) minmax(0,1.1fr);gap:14px 26px;align-items:center;padding:14px 0;border-top:1px solid #22130f40}.mis p{display:flex;gap:10px;align-items:center;line-height:1.25}.mis .kn{margin:0}.mis+p{margin:6px 0 34px}
 .tast{display:flex;flex-wrap:wrap;gap:8px 30px;margin-top:24px}.tast div{display:flex;gap:9px;align-items:center}.tast span{display:flex;gap:4px}
-.tafel{margin-bottom:34px}.tk{display:flex;flex-wrap:wrap;gap:10px 30px;align-items:end;justify-content:space-between}.tk h3{font-size:28px;margin:0 0 2px}.tk .kn{margin:0}.tk p{color:var(--leise)}
-.tz{margin:24px 0 10px}.tz small{font-size:16px;font-weight:500;color:var(--leise);margin-left:8px}
-.kas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.ka{background:#00000045;padding:12px 14px 6px}.ka h4{display:flex;gap:12px;align-items:center;font-size:23px;margin-bottom:10px}.ka h4 .ic{width:46px;height:46px}
-.ka li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:10px 0 9px;border-top:1px solid #ffffff2e;line-height:1.3}.ka li p{font-weight:700}.ka li p+p{margin-top:4px}.ka li i{font-style:normal;color:var(--a);font-weight:800}.ka small{display:block;margin-top:5px;font-size:16px;line-height:1.2;color:var(--leise)}.ka li div:first-child:has(.ic){display:flex;gap:10px;align-items:center}
-.ka [data-t] mark,.ka [data-t] p b{text-decoration:underline dotted 2px;text-underline-offset:4px;text-decoration-color:var(--a)}
-.pr{text-align:right}.pr strong{display:block;font-size:24px;line-height:1.1;font-weight:800;color:var(--a);white-space:nowrap}.pr strong.alt{font-size:16px;line-height:1.2;font-weight:700;color:var(--ink);border:2px dashed var(--leise);padding:3px 8px 5px}.pr strong.alt small{margin:0;font-size:15px;font-weight:500}.pr strong.leer{font-size:17px;font-weight:500;color:var(--leise)}.pr a{display:inline-block;padding:6px 0 4px;font-size:16px;white-space:nowrap}
-.jede{margin-top:16px;padding:12px 16px 14px;background:#00000045;border-left:6px solid #ffe14d}.jede>b{font-size:20px}.jede p{margin-top:5px}.klein{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 30px}.klein li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #ffffff26;line-height:1.2}.klein b{white-space:nowrap}
-#tipp p.r{color:var(--leise);font-size:16px}#tipp p.r kbd{background:#ecd6b4;color:#1d1416;width:24px;height:24px;margin-right:4px}
+.tafel{margin-bottom:34px}.tk{display:flex;flex-wrap:wrap;gap:14px 30px;align-items:end;justify-content:space-between;margin-bottom:18px}.tk h3{font-size:28px;margin:0 0 10px}.tk .kn{margin:0}.tk p{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;margin-top:7px}.tk p b{min-width:146px;padding:3px 10px 4px;border:3px solid transparent}
+.tz{margin:14px 0 8px}.fr,.tk p b.fr{border:3px solid #fff}
+.kas{columns:3;column-gap:16px}.ka{break-inside:avoid;background:#00000045;padding:12px 14px 13px;margin-bottom:16px}.ka h4{display:flex;gap:12px;align-items:center;font-size:24px;margin-bottom:9px}.ka h4 .ic{width:46px;height:46px}
+.ka ul{display:grid;gap:3px}.ka li{padding:4px 10px 5px;border:3px solid transparent;line-height:1.25;font-weight:700}.ka li.fr{border-color:#fff;padding:7px 10px 8px;margin-bottom:6px}.ka li p+p{margin-top:3px}.ka li i{font-style:normal;color:var(--a);font-weight:800}.ka .re{margin:8px 0 0;padding:0 13px;font-size:17px;line-height:1.25;color:var(--leise)}
+.tafel [data-t]:focus-visible{outline-color:#ffe14d}
+.jede{padding:12px 16px 14px;background:#00000045;border-left:6px solid var(--a)}.jede h4{font-size:20px}.jede ul{display:flex;flex-wrap:wrap;gap:2px 26px;margin:6px 0 4px;font-weight:700}.jede li::before{content:"+";margin-right:7px;color:var(--a);font-weight:800}.jede p{color:var(--leise)}.hin{margin:14px 0 16px;color:var(--leise)}.hin kbd{width:24px;height:24px;margin:0 3px 0 5px;vertical-align:1px}
+.tu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:30px}
+#tipp p.r{color:var(--leise);font-size:16px}#tipp p.r kbd{background:#ecd6b4;color:#1d1416;width:24px;height:24px;margin-right:8px}
 .fuss{padding-block:20px;font-size:16px;color:var(--leise)}
 #meld{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#1d1416;font-weight:800;padding:12px 20px;width:max-content;max-width:calc(100vw - 32px);z-index:9;box-shadow:0 4px 24px #000a;overflow-wrap:anywhere}#meld:empty{display:none}
-@media(max-width:1120px){.kas,.klein{grid-template-columns:repeat(2,minmax(0,1fr))}.drei,.loot.s3,.loot.s4{grid-template-columns:repeat(2,minmax(0,1fr))}.drei>:last-child{grid-column:1/-1}.plan{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.plan .abl{grid-column:auto;grid-row:auto}.plan.kurz{grid-template-columns:repeat(2,minmax(0,1fr))}.plan.kurz .abl{grid-column:1/-1;grid-row:auto}.loot.s2 .g2{grid-column:1/-1}.g3 .beute{grid-template-columns:repeat(2,minmax(0,1fr))}.mi{grid-template-columns:auto minmax(0,1fr)}.mi ul{grid-column:1/-1}.mi .kn{grid-column:1/-1;flex-direction:row}.mis li{grid-template-columns:172px minmax(0,1fr)}.mis h4,.mis p,.mis .kn{grid-column:1/-1}.aw{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1120px){.kas{columns:2}.tu{grid-template-columns:repeat(2,minmax(0,1fr))}.drei,.loot.s3,.loot.s4{grid-template-columns:repeat(2,minmax(0,1fr))}.drei>:last-child{grid-column:1/-1}.plan{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.plan .abl{grid-column:auto;grid-row:auto}.plan.kurz{grid-template-columns:repeat(2,minmax(0,1fr))}.plan.kurz .abl{grid-column:1/-1;grid-row:auto}.loot.s2 .g2{grid-column:1/-1}.g3 .beute{grid-template-columns:repeat(2,minmax(0,1fr))}.mi{grid-template-columns:auto minmax(0,1fr)}.mi ul{grid-column:1/-1}.mi .kn{grid-column:1/-1;flex-direction:row}.mis li{grid-template-columns:172px minmax(0,1fr)}.mis h4,.mis p,.mis .kn{grid-column:1/-1}.aw{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:900px){.tri{grid-template-columns:repeat(2,minmax(0,1fr))}.tri a{height:210px}.fakt,.fakt.zwei{grid-template-columns:minmax(0,1fr)}.aw{grid-template-columns:repeat(2,minmax(0,1fr))}.weg li{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:700px){.kas,.klein{grid-template-columns:minmax(0,1fr)}.tk .kn{width:100%}.drei,.wa,.vars,.loot.s2,.loot.s3,.loot.s4,.plan.kurz,.g2 .beute,.g3 .beute,.aw{grid-template-columns:minmax(0,1fr)}.g2,.drei>:last-child{grid-column:auto}.mix{padding:16px 14px}.mi,.mis li{gap:14px 20px}.mi>div:nth-child(2) .slots,.slots{gap:3px}.slots .ic{width:44px;height:44px}.mis li{grid-template-columns:auto minmax(0,1fr)}.mech header{gap:8px 28px}.mech header h2{width:100%}}
+@media(max-width:700px){.kas{columns:1}.tu{grid-template-columns:minmax(0,1fr)}.tk .kn{width:100%}.drei,.wa,.vars,.loot.s2,.loot.s3,.loot.s4,.plan.kurz,.g2 .beute,.g3 .beute,.aw{grid-template-columns:minmax(0,1fr)}.g2,.drei>:last-child{grid-column:auto}.mix{padding:16px 14px}.mi,.mis li{gap:14px 20px}.mi>div:nth-child(2) .slots,.slots{gap:3px}.slots .ic{width:44px;height:44px}.mis li{grid-template-columns:auto minmax(0,1fr)}.mech header{gap:8px 28px}.mech header h2{width:100%}}
 '''
 CSS += "".join(f'.i-{slug(n)}{{background-image:url(data:image/webp;base64,{b})}}' for n, b in BILDER.items() if n in GENUTZT)
 CSS += "\n" + "".join(f'.i-{slug(n + " Tablet")}{{border-color:{f}}}' for n, f in RAND.items())
@@ -328,7 +325,7 @@ addEventListener('keydown',ev=>{if(ev.key==='Escape')return zu();if(ev.ctrlKey||
 if(t==='w'||t==='s'){ev.preventDefault();scrollBy({top:(t==='s'?1:-1)*innerHeight*.3});return}
 if(t==='d'||t==='f'){ev.preventDefault();blaetter(t==='f'?1:-1);return}
 if(ev.repeat)return;const a=jetzt();
-if(t==='r'){ev.preventDefault();const l=auf&&auf.querySelector('a[data-live]');l?l.click():sag('Such erst mit F einen Tablet-Mod aus, dann öffnet R den Live-Preis');return}
+if(t==='r'){ev.preventDefault();const l=auf&&tipp.querySelector('a[data-live]');l?l.click():sag('Such erst mit F einen Tablet-Mod aus, dann öffnet R die Angebote');return}
 if(t==='e')geh(a+1);else if(t==='q')geh(a>0&&kap[a].getBoundingClientRect().top<-80?a:a-1);else if(t==='a')scrollTo(0,0);
 else if(/^[1-5]$/.test(t)){const b=a>=0&&kap[a].querySelector('button[data-n="'+t+'"]');if(b)kopiere(b);else sag(a>=0?kap[a].dataset.kap+' hat keine Regex auf Taste '+t:'Geh erst mit E zu einem Kapitel')}
 else return;ev.preventDefault()});
@@ -346,14 +343,14 @@ seite = f'''<!DOCTYPE html>
 <div class="tri">{"".join(f'<a href="#{m["id"]}" style="--f:{m["farbe"]}">{BILD[m["id"]]}<div><strong>{e(m["name"])}</strong><b>{e(KACHEL.get(m["id"], m["gewinn"]))}</b><span>{e(m["einsatz"].split(", dann")[0])}</span></div></a>' for m in M)}</div>
 <nav aria-label="Abschnitte">{"".join(f'<a href="#{i}">{e(n)}</a>' for i, n in NAV)}</nav>
 <section class="band bein" id="start" data-kap="Start"><h2>Gilt für jede Map</h2><ul class="fakt">{grund}</ul>
-<div class="tast">{taste("1", "Regex für Waystones kopieren")}{taste("2", "Regex für günstige Tablets")}{taste("3", "Regex für teure Tablets")}{taste("QE", "Kapitel wechseln")}{taste("WS", "Scrollen")}{taste("A", "Nach oben")}{taste("DF", "Item-Tipps durchblättern")}{taste("R", "Live-Preis bei Tablets")}</div><p class="leg">Items mit <b>gepunkteter Linie</b> haben einen Tipp: wer sie droppt und worauf du achten musst. Fahr darüber, tippe darauf oder blättere mit D und F.</p>
+<div class="tast">{taste("1", "Regex für Waystones kopieren")}{taste("2", "Regex für günstige Tablets")}{taste("3", "Regex für teure Tablets")}{taste("QE", "Kapitel wechseln")}{taste("WS", "Scrollen")}{taste("A", "Nach oben")}{taste("DF", "Item-Tipps durchblättern")}{taste("R", "Angebote für einen Tablet-Mod")}</div><p class="leg">Items mit <b>gepunkteter Linie</b> haben einen Tipp: wer sie droppt und worauf du achten musst. Fahr darüber, tippe darauf oder blättere mit D und F.</p>
 <p class="leg"><span class="op"><span role="img" aria-label="Beispiel: Auswahl 2 von 3"><i>1</i><i class="an">2</i><i>3</i></span></span>Bei Atlas-Punkten mit Auswahl nimmst du die gefüllte Nummer, im Spiel von oben gezählt. Wechseln kannst du jederzeit kostenlos, ausgegebene Punkte bleiben aber fest.</p></section>
 {kapitel}
 <section class="band bein" id="baum" data-kap="Atlas"><h2>Haupt-Baum</h2><p style="margin-bottom:24px">Diese Auswahl gilt immer, außer im Kapitel steht etwas anderes. Am Ende hast du alle 75 Punkte, die Reihenfolge ist dann egal.</p>{haupt}</section>
 <section class="band bein" id="info" data-kap="Info"><h2>Mischen und Stash aufräumen</h2>
 <h3>Welche Tablets du beim Mischen nimmst</h3><ul class="mis">{mischen}</ul><p>Im Nebel-Gebiet nie ein Delirium Tablet, der Nebel ist dort schon da. Bei drei Delirium Tablets kommen keine Breaches und Abysses mehr.</p>
 <h3>Stash aufräumen</h3><p style="margin-bottom:18px">Hol zuerst mit Taste 1 bis 3 die besten Waystones heraus. Den Rest prüfst du hiermit:</p><ul class="fakt zwei">{stash}</ul></section>
-<footer class="band fuss"><p>Preise: <a href="https://poe.ninja/poe2/economy">poe.ninja</a>, {STAND}{", jede Stunde neu" if WEB else ""}. Messwerte: <a href="https://farmofexile.com/poe2">Farm of Exile</a>, {MESS_STAND}. Atlas: <a href="https://poe2db.tw/us/atlas-skill-tree/">poe2db</a>, <a href="https://metabot.gg/en/path-of-exile-2/atlas-tree/choices">MetaBot</a>, <a href="https://rankedboost.com/path-of-exile-2/atlas-tree/">RankedBoost</a> und <a href="https://maxroll.gg/poe2">Maxroll</a>. Gesuchte Tablet-Mods: <a href="https://maxroll.gg/poe2/currency/tablet-farming-strategy">Maxroll</a> und <a href="https://ninthskygames.com/en/poe2/guides/poe2-tablet-guide">9SKY</a>, alte Preise: <a href="https://www.mmoexp.com/News/path-of-exile-2-tablet-farming-guide-how-i-made-500-divines-in-a-single-day.html">MMOExp</a> (Juni) und <a href="https://timesaver.gg/blog/poe2-tablet-prices-which-mods-worth-divines-0-5-5">Timesaver</a> (Oktober). Die Grenzwerte für Waystones sind selbst festgelegt, die Regexe gelten für den englischen Client. Item-Icons: Grinding Gear Games. Diese Seite gehört nicht zu Grinding Gear Games.</p></footer>
+<footer class="band fuss"><p>Preise: <a href="https://poe.ninja/poe2/economy">poe.ninja</a>, {STAND}{", jede Stunde neu" if WEB else ""}. Messwerte: <a href="https://farmofexile.com/poe2">Farm of Exile</a>, {MESS_STAND}. Atlas: <a href="https://poe2db.tw/us/atlas-skill-tree/">poe2db</a>, <a href="https://metabot.gg/en/path-of-exile-2/atlas-tree/choices">MetaBot</a>, <a href="https://rankedboost.com/path-of-exile-2/atlas-tree/">RankedBoost</a> und <a href="https://maxroll.gg/poe2">Maxroll</a>. Gesuchte Tablet-Mods: <a href="https://maxroll.gg/poe2/currency/tablet-farming-strategy">Maxroll</a>, <a href="https://www.dtgre.com/2026/12/poe-2-which-tablets-worth-selling-best-mods-keep.html">DTGRE</a>, <a href="https://poe2economy.com/tablets/value/">POE 2 Economy</a>, <a href="https://rankedboost.com/path-of-exile-2/crafting/tower-tablets/">RankedBoost</a> und <a href="https://ninthskygames.com/en/poe2/guides/poe2-tablet-guide">9SKY</a>. Die Grenzwerte für Waystones sind selbst festgelegt, die Regexe gelten für den englischen Client. Item-Icons: Grinding Gear Games. Diese Seite gehört nicht zu Grinding Gear Games.</p></footer>
 <div hidden>{"".join(f'<div id="{i}">{h}</div>' for i, h in TIPP_HTML.items())}</div><div id="tipp" hidden></div><div id="meld" role="status"></div><script>{JS}</script></body></html>'''
 seite = re.sub(r"(\d) %", "\\1\u00a0%", re.sub(r"\bab (?=\d)", "ab\u00a0", seite))                # Zahl und Prozentzeichen nie trennen
 if WEB:

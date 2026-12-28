@@ -29,6 +29,7 @@
 "g favours [23]|[5-7]\d% increased chance to be o|deferring.*(2[5-9]|30)%|hiveb|hes in map spawn [245]|twice|four add|al depths|(2\d|30)% increased (stack|fract|mirror sh)"
 "azmeri spir"
 "nal (random|crystal|verisium r)|w rerolling|spawn 2 add|d in ice|^uniq"
-"to be o|sed stack|mber of rare|hiveb" "^deferr|fract|r rarity|wombg"
 "w rerolling|[5-7]\d% increased chance to be o|deferring.*(2[5-9]|30)%|hiveb|wombg|hes in map spawn [245]|twice|four add|al depths|(2\d|30)% increased (stack|fract|mirror sh)|nal (random|crystal|verisium r)|d in ice|^uniq"
 "ritual tab" "w rerolling|[5-7]\d% increased chance to be o|deferring.*(2[5-9]|30)%"
+"to be o|sed stack|e bosses|mber of rare|hiveb|ional runic" "d tribute|fract|mirror sh|r rarity|wombg|logb|sentr"
+"to be o|d tribute|hiveb|wombg|re breach|sed stack|fract|mirror sh|e bosses|four add|d pit|ave abyssal m|al depths|d from abyss|twice|ional runic|sentr|logb|r markers" "^monsters h|mber of rare|r rarity|y of items f"

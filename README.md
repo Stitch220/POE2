@@ -15,4 +15,4 @@ Bei „Selten“ und „Uniques“ erscheint ein Item nur, wenn es gerade mindes
 
 Die Atlas-Angaben stehen in `inhalt.py` bei `atlas` und `HAUPT`. Die Nummer ist der Platz der Option in der Liste im Spiel (Quelle: poe2db). Bei Essence Dowsing und Crystalline Patterns rechnet die Seite die Nummer aus den aktuellen Preisen aus.
 
-Die Preise der gesuchten Tablet-Mods stehen fest in `inhalt.py` (`TAFEL`), weil poe.ninja nur ganze Tablets kennt. Sie werden von Hand nachgetragen, die Grenze steht in `AB_T_CHAOS`.
+Die gesuchten Tablet-Mods stehen in `inhalt.py` (`TAFEL`), bewusst ohne Preise. Ein Mod kommt auf die Liste, wenn ihn mindestens zwei Quellen als gut nennen. Der weiße Rahmen heißt: bringt mindestens 1 Div. Die Unique Tablets darunter kommen mit Preis von poe.ninja und erscheinen ab `AB_T_CHAOS`.
