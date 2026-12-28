@@ -1,0 +1,11 @@
+# Farming-Plan als Webseite
+
+- `inhalt.py`: alle Texte, Regexe und Tablet-Empfehlungen
+- `bilder.py`: die Zeichnungen
+- `preise.py`: holt die Preise von poe.ninja
+- `bauen.py`: baut daraus die fertige Seite
+- `.github/workflows/seite.yml`: macht das bei GitHub jede Stunde von allein
+
+Klappt der Abruf einmal nicht, bleibt die letzte Seite online. Items ohne neuen Preis behalten den letzten bekannten.
+
+Stündlich neu sind nur die Preise. Die Gewinne pro Stunde sind Messwerte von Farm of Exile und ändern sich erst, wenn jemand `inhalt.py` anpasst.
