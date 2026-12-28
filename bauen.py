@@ -140,7 +140,27 @@ def varianten(m):
 
 def ablauf(d):
     return f'''<h3>So geht’s schnell</h3><ol class="sch">{"".join(f"<li>{tx(x)}</li>" for x in d["so"])}</ol>
-<p class="acht"><b>{e(d.get("achtung_titel", "Achtung"))}</b>{tx(d["achtung"])}</p><p class="atl"><b>{e(d.get("atlas_titel", "Atlas"))}</b>{e(ap(d["atlas"]))}</p>'''
+<p class="acht"><b>{e(d.get("achtung_titel", "Achtung"))}</b>{tx(d["achtung"])}</p>{f'<p class="atl"><b>{e(d["neben"][0])}</b>{e(ap(d["neben"][1]))}</p>' if d.get("neben") else ""}'''
+
+
+def auswahl(w, wo=""):
+    """Ein Atlas-Punkt mit Auswahl: alle Nummern als Felder, die richtige ist gefuellt."""
+    name, von, opt = w
+    felder = lambda nr: f'<span role="img" aria-label="Auswahl {nr} von {von}">{"".join(f"<i{' class=an' if i == nr else ''}>{i}</i>" for i in range(1, von + 1))}</span>'
+    return f'<li><h4>{e(ap(name))}{f"<small>{e(wo)}</small>" if wo else ""}</h4>' + "".join(f'<div class="op">{felder(nr)}<p>{f"<em>{e(wann)}</em> " if wann else ""}{e(ap(text))}</p></div>' for nr, text, wann in opt) + "</li>"
+
+
+def atlas(d):
+    """So wird der Atlas fuer diese Mechanik geskillt: Auswahl und Reihenfolge."""
+    a = d["atlas"]
+    nr = {n: "/".join(str(o[0]) for o in (opt if opt[0][2] else opt[:1])) for n, _, opt in a["wahl"]}      # zwei Nummern nur bei guenstig/teuer
+    punkt = lambda n: f'<b>{e(ap(n))}<i>{nr[n]}</i></b>' if n in nr else f"<span>{e(ap(n))}</span>"
+    weg = "".join(f'<li><span class="lab">{e(t)}</span><p>{"<s aria-hidden=true>›</s>".join(map(punkt, l))}</p></li>' for t, l in a["weg"])
+    unten = [f"<b>Atlas-Master</b> {e(ap(a['master']))}"] if a.get("master") else []
+    unten += [e(ap(a["info"]))] if a.get("info") else []
+    unten += ['Alles andere steht im <a href="#baum">Haupt-Baum</a>.']
+    return f'''<div class="mix atlas"><h3>Atlas: {f"{e(a['baum'])}, {a['punkte']} Punkte" if a.get("baum") else "Punkte im Haupt-Baum"}</h3>
+<ul class="aw">{"".join(map(auswahl, a["wahl"]))}{"".join(auswahl(w, "im Haupt-Baum") for w in a["haupt"])}</ul>{f'<h4 class="at">In dieser Reihenfolge</h4><ul class="weg">{weg}</ul>' if weg else ""}<div class="au">{"".join(f"<p>{x}</p>" for x in unten)}</div></div>'''
 
 
 def mischung(m):
@@ -161,6 +181,7 @@ def sektion(m):
 <div class="plan{"" if m.get("var") else " kurz"}">{"" if m.get("var") else "<div>"}<div class="stein">{kopfzeile("Waystone", m["name"], m["rx_w"])}<ul class="tabs"><li>{ic("Waystone")}<div>{"".join(f"<p>{e(x)}</p>" for x in m["stein"])}</div></li></ul></div>
 <div class="tab">{kopfzeile("Tablets", m["name"], m["rx_t"])}{varianten(m) if m.get("var") else f'<ul class="tabs">{"".join(tablet(x, m["id"]) for x in m["tabs"])}</ul>'}{f'<p class="info">{e(m["tab_info"])}</p>' if m.get("tab_info") else ""}</div>{"" if m.get("var") else "</div>"}
 {kern}<div class="abl">{ablauf(m)}</div></div>
+{atlas(m)}
 {selten}
 {mischung(m) if m.get("mix") else ""}{wahl(m["wahl"]) if m.get("wahl") else ""}</section>'''
 
@@ -168,15 +189,17 @@ def sektion(m):
 def idole(d):
     return f'''<section class="band mech" data-kap="{e(d["name"])}" id="{d["id"]}" style="--f:{d["farbe"]};--a:{d["akzent"]}">
 <header><h2>{e(d["name"])}</h2></header>
-<div class="drei">{"".join(gruppe(t, [posten("idole", n) for n in sorted((n for n in b if lohnt(n) and n in BILDER), key=lambda n: -P[n])]) for t, b in d["gruppen"])}<div>{ablauf(d)}{knoepfe(d["name"], d["rx"])}</div></div></section>'''
+<div class="drei">{"".join(gruppe(t, [posten("idole", n) for n in sorted((n for n in b if lohnt(n) and n in BILDER), key=lambda n: -P[n])]) for t, b in d["gruppen"])}<div>{ablauf(d)}{knoepfe(d["name"], d["rx"])}</div></div>
+{atlas(d)}</section>'''
 
 
 mischen = "".join(f'''<li><h4>{e(n)}</h4><div><span class="lab">Normale Map</span>{slots(a)}</div><div><span class="lab">Nebel-Gebiet</span>{slots(b)}</div><p>{ic("Waystone", "k")}<span>{e(w)}</span></p>{f'<div class="kn">{knopf("Mischen", t, "Waystones " + n, r, True)}</div>'}</li>''' for n, a, b, w, t, r in MISCHEN)
 stash = "".join(f'<li>{ic(bild)}<div><h4>{e(n)}</h4><p>{e(x)}</p>{knoepfe("Aufräumen", [(t, n.replace("Alle", "alle"), r)])}</div></li>' for t, n, bild, x, r in STASH)
 grund = "".join(f'<li>{ic(b)}<div><h4>{e(t)}</h4><p>{e(x)}</p></div></li>' for b, t, x in GRUND)
 kapitel = "".join(map(sektion, M)) + idole(IDOLE)
+haupt = "".join(f'<h3>{e(t)}</h3><ul class="aw">{"".join(map(auswahl, l))}</ul>' for t, l in HAUPT)
 assert GENUTZT <= set(BILDER), f"Icon fehlt: {GENUTZT - set(BILDER)}"
-NAV = [("start", "Start")] + [(m["id"], {"tablets": "Tablets", "temple": "Temple"}.get(m["id"], m["name"])) for m in M] + [("idole", "Idole"), ("info", "Info")]
+NAV = [("start", "Start")] + [(m["id"], {"tablets": "Tablets", "temple": "Temple"}.get(m["id"], m["name"])) for m in M] + [("idole", "Idole"), ("baum", "Atlas"), ("info", "Info")]
 RAND = {"Abyss": "#4fd08f", "Breach": "#e873b8", "Delirium": "#cfdcf5", "Ritual": "#f0604f", "Irradiated": "#c9a86a", "Overseer": "#ff9a5c", "Temple": "#ffd36b"}
 
 CSS = '''
@@ -220,6 +243,9 @@ mark{background:#22130f;color:#ffe14d;padding:1px 6px 2px;-webkit-box-decoration
 kbd{display:inline-grid;flex:none;place-items:center;width:28px;height:28px;background:#1d1416;color:#fff;font:700 15px/1 "Fira Mono",Consolas,monospace}
 :focus-visible{outline:3px solid #fff;outline-offset:3px}
 .mix{background:#00000038;padding:18px 20px 20px;margin-top:26px}.mi{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:14px 34px;align-items:center}.mi .kn{margin:0;flex-direction:column}.mi li{display:flex;gap:10px;align-items:center;margin:5px 0;line-height:1.25}
+.at{margin:0 0 10px}.aw+.at{margin-top:22px}.aw{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 28px}.aw h4 small{font-size:16px;font-weight:500;color:var(--leise);margin-left:8px}.aw li{border-top:1px solid #ffffff2e;padding-top:9px}.op{display:flex;gap:11px;align-items:flex-start;margin-top:7px;line-height:1.2}.op>span{display:flex;flex:none;flex-wrap:wrap;gap:3px;max-width:115px}.op i,.weg i{font-variant-numeric:lining-nums}.op i{display:grid;place-items:center;width:26px;height:30px;border:1px solid #ffffff4d;color:var(--leise);font:500 16px/1 "Alegreya Sans","Segoe UI",sans-serif}.op i.an{background:var(--a,var(--blut));border-color:transparent;color:#1d1416;font-size:21px;font-weight:800}.op p{padding-top:4px}.op em{display:block;font-style:normal;font-weight:800;color:var(--a,var(--blut))}
+.weg{display:grid;gap:9px}.weg li{display:grid;grid-template-columns:210px minmax(0,1fr);gap:2px 24px;line-height:1.35}.weg .lab{margin:0}.weg b{color:var(--a)}.weg b i{display:inline-block;margin-left:5px;padding:0 6px;background:var(--a);color:#1d1416;font-style:normal;line-height:1.2}.weg s{text-decoration:none;color:var(--leise);margin:0 7px}.au{display:grid;gap:5px;margin-top:16px}.au b{color:var(--a)}
+.bein .aw{margin-bottom:28px}.bein .aw li{border-color:#22130f40}.bein .op i{border-color:#22130f66;color:#5b463b}.bein .op i.an{color:#fff}.leg .op{display:inline-flex;vertical-align:-9px;margin:0 6px 0 0}
 .lab{display:block;color:var(--leise);font-size:16px;margin-bottom:5px}.slots{display:flex;gap:5px;margin-bottom:4px}.slots .ic{width:50px;height:50px}
 .wa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 34px}.wa b{font-size:22px;line-height:1.2;color:var(--a)}
 .bein{background:var(--bein);color:var(--tinte)}.bein button{background:var(--blut);color:#fff}.bein :focus-visible,nav :focus-visible{outline-color:#22130f}nav :focus-visible{outline-offset:-3px}.bein h2{font-size:clamp(36px,4.6vw,52px);margin-bottom:20px}.bein .lab{color:#5b463b}
@@ -228,9 +254,9 @@ kbd{display:inline-grid;flex:none;place-items:center;width:28px;height:28px;back
 .tast{display:flex;flex-wrap:wrap;gap:8px 30px;margin-top:24px}.tast div{display:flex;gap:9px;align-items:center}.tast span{display:flex;gap:4px}
 .fuss{padding-block:20px;font-size:16px;color:var(--leise)}
 #meld{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#1d1416;font-weight:800;padding:12px 20px;width:max-content;max-width:calc(100vw - 32px);z-index:9;box-shadow:0 4px 24px #000a;overflow-wrap:anywhere}#meld:empty{display:none}
-@media(max-width:1120px){.drei,.loot.s3,.loot.s4{grid-template-columns:repeat(2,minmax(0,1fr))}.drei>:last-child{grid-column:1/-1}.plan{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.plan .abl{grid-column:auto;grid-row:auto}.plan.kurz{grid-template-columns:repeat(2,minmax(0,1fr))}.plan.kurz .abl{grid-column:1/-1;grid-row:auto}.loot.s2 .g2{grid-column:1/-1}.g3 .beute{grid-template-columns:repeat(2,minmax(0,1fr))}.mi{grid-template-columns:auto minmax(0,1fr)}.mi ul{grid-column:1/-1}.mi .kn{grid-column:1/-1;flex-direction:row}.mis li{grid-template-columns:172px minmax(0,1fr)}.mis h4,.mis p,.mis .kn{grid-column:1/-1}}
-@media(max-width:900px){.tri{grid-template-columns:repeat(2,minmax(0,1fr))}.tri a{height:210px}.fakt,.fakt.zwei{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:700px){.drei,.wa,.vars,.loot.s2,.loot.s3,.loot.s4,.plan.kurz,.g2 .beute,.g3 .beute{grid-template-columns:minmax(0,1fr)}.g2,.drei>:last-child{grid-column:auto}.mix{padding:16px 14px}.mi,.mis li{gap:14px 20px}.mi>div:nth-child(2) .slots,.slots{gap:3px}.slots .ic{width:44px;height:44px}.mis li{grid-template-columns:auto minmax(0,1fr)}.mech header{gap:8px 28px}.mech header h2{width:100%}}
+@media(max-width:1120px){.drei,.loot.s3,.loot.s4{grid-template-columns:repeat(2,minmax(0,1fr))}.drei>:last-child{grid-column:1/-1}.plan{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.plan .abl{grid-column:auto;grid-row:auto}.plan.kurz{grid-template-columns:repeat(2,minmax(0,1fr))}.plan.kurz .abl{grid-column:1/-1;grid-row:auto}.loot.s2 .g2{grid-column:1/-1}.g3 .beute{grid-template-columns:repeat(2,minmax(0,1fr))}.mi{grid-template-columns:auto minmax(0,1fr)}.mi ul{grid-column:1/-1}.mi .kn{grid-column:1/-1;flex-direction:row}.mis li{grid-template-columns:172px minmax(0,1fr)}.mis h4,.mis p,.mis .kn{grid-column:1/-1}.aw{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){.tri{grid-template-columns:repeat(2,minmax(0,1fr))}.tri a{height:210px}.fakt,.fakt.zwei{grid-template-columns:minmax(0,1fr)}.aw{grid-template-columns:repeat(2,minmax(0,1fr))}.weg li{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.drei,.wa,.vars,.loot.s2,.loot.s3,.loot.s4,.plan.kurz,.g2 .beute,.g3 .beute,.aw{grid-template-columns:minmax(0,1fr)}.g2,.drei>:last-child{grid-column:auto}.mix{padding:16px 14px}.mi,.mis li{gap:14px 20px}.mi>div:nth-child(2) .slots,.slots{gap:3px}.slots .ic{width:44px;height:44px}.mis li{grid-template-columns:auto minmax(0,1fr)}.mech header{gap:8px 28px}.mech header h2{width:100%}}
 '''
 CSS += "".join(f'.i-{slug(n)}{{background-image:url(data:image/webp;base64,{b})}}' for n, b in BILDER.items() if n in GENUTZT)
 CSS += "\n" + "".join(f'.i-{slug(n + " Tablet")}{{border-color:{f}}}' for n, f in RAND.items())
@@ -275,7 +301,7 @@ SCHRIFT = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family
 taste = lambda k, t: f'<div><span>{"".join(f"<kbd>{x}</kbd>" for x in k)}</span>{t}</div>'
 seite = f'''<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><title>Farming-Plan Path of Exile 2</title>
-<meta name="claude:search" content="Kurzer Farming-Plan für Path of Exile 2 (Liga Conquerors of Wraeclast) mit Item-Icons: Abyss, Breach, Delirium, Ritual, Expedition, Vaal Temple, Essence, Citadels, Tablets, Castles und Idole. Pro Mechanik nur Waystone, Tablets, Beute mit Preisen in Divine und Chaos, Ablauf in vier Schritten und Regex zum Kopieren per Taste. Dazu Breach und Abyss mit Delirium mischen, Simulacrum of Delusion, Stash aufräumen. Dunkle, illustrierte Seite. Auch: Farming Guide, Spickzettel, Cheat Sheet.">
+<meta name="claude:search" content="Kurzer Farming-Plan für Path of Exile 2 (Liga Conquerors of Wraeclast) mit Item-Icons: Abyss, Breach, Delirium, Ritual, Expedition, Vaal Temple, Essence, Citadels, Tablets, Castles und Idole. Pro Mechanik nur Waystone, Tablets, Beute mit Preisen in Divine und Chaos, Ablauf in vier Schritten, Atlas-Baum mit der richtigen Auswahl und Regex zum Kopieren per Taste. Dazu Breach und Abyss mit Delirium mischen, Simulacrum of Delusion, Stash aufräumen. Dunkle, illustrierte Seite. Auch: Farming Guide, Spickzettel, Cheat Sheet.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 {'<meta name="robots" content="noindex">' if WEB else ""}{SCHRIFT}
 <style>{CSS}</style></head><body>
@@ -283,12 +309,14 @@ seite = f'''<!DOCTYPE html>
 <div class="tri">{"".join(f'<a href="#{m["id"]}" style="--f:{m["farbe"]}">{BILD[m["id"]]}<div><strong>{e(m["name"])}</strong><b>{e(KACHEL.get(m["id"], m["gewinn"]))}</b><span>{e(m["einsatz"].split(", dann")[0])}</span></div></a>' for m in M)}</div>
 <nav aria-label="Abschnitte">{"".join(f'<a href="#{i}">{e(n)}</a>' for i, n in NAV)}</nav>
 <section class="band bein" id="start" data-kap="Start"><h2>Gilt für jede Map</h2><ul class="fakt">{grund}</ul>
-<div class="tast">{taste("1", "Regex für Waystones kopieren")}{taste("2", "Regex für günstige Tablets")}{taste("3", "Regex für teure Tablets")}{taste("QE", "Kapitel wechseln")}{taste("WS", "Scrollen")}{taste("A", "Nach oben")}{taste("DF", "Item-Tipps durchblättern")}</div><p class="leg">Items mit <b>gepunkteter Linie</b> haben einen Tipp: wer sie droppt und worauf du achten musst. Fahr darüber, tippe darauf oder blättere mit D und F.</p></section>
+<div class="tast">{taste("1", "Regex für Waystones kopieren")}{taste("2", "Regex für günstige Tablets")}{taste("3", "Regex für teure Tablets")}{taste("QE", "Kapitel wechseln")}{taste("WS", "Scrollen")}{taste("A", "Nach oben")}{taste("DF", "Item-Tipps durchblättern")}</div><p class="leg">Items mit <b>gepunkteter Linie</b> haben einen Tipp: wer sie droppt und worauf du achten musst. Fahr darüber, tippe darauf oder blättere mit D und F.</p>
+<p class="leg"><span class="op"><span role="img" aria-label="Beispiel: Auswahl 2 von 3"><i>1</i><i class="an">2</i><i>3</i></span></span>Bei Atlas-Punkten mit Auswahl nimmst du die gefüllte Nummer, im Spiel von oben gezählt. Wechseln kannst du jederzeit kostenlos, ausgegebene Punkte bleiben aber fest.</p></section>
 {kapitel}
+<section class="band bein" id="baum" data-kap="Atlas"><h2>Haupt-Baum</h2><p style="margin-bottom:24px">Diese Auswahl gilt immer, außer im Kapitel steht etwas anderes. Am Ende hast du alle 75 Punkte, die Reihenfolge ist dann egal.</p>{haupt}</section>
 <section class="band bein" id="info" data-kap="Info"><h2>Mischen und Stash aufräumen</h2>
 <h3>Welche Tablets du beim Mischen nimmst</h3><ul class="mis">{mischen}</ul><p>Im Nebel-Gebiet nie ein Delirium Tablet, der Nebel ist dort schon da. Bei drei Delirium Tablets kommen keine Breaches und Abysses mehr.</p>
 <h3>Stash aufräumen</h3><p style="margin-bottom:18px">Hol zuerst mit Taste 1 bis 3 die besten Waystones heraus. Den Rest prüfst du hiermit:</p><ul class="fakt zwei">{stash}</ul></section>
-<footer class="band fuss"><p>Preise: <a href="https://poe.ninja/poe2/economy">poe.ninja</a>, {STAND}{", jede Stunde neu" if WEB else ""}. Messwerte: <a href="https://farmofexile.com/poe2">Farm of Exile</a>, {MESS_STAND}. Die Grenzwerte für Waystones sind selbst festgelegt, die Regexe gelten für den englischen Client. Item-Icons: Grinding Gear Games. Diese Seite gehört nicht zu Grinding Gear Games.</p></footer>
+<footer class="band fuss"><p>Preise: <a href="https://poe.ninja/poe2/economy">poe.ninja</a>, {STAND}{", jede Stunde neu" if WEB else ""}. Messwerte: <a href="https://farmofexile.com/poe2">Farm of Exile</a>, {MESS_STAND}. Atlas: <a href="https://poe2db.tw/us/atlas-skill-tree/">poe2db</a>, <a href="https://metabot.gg/en/path-of-exile-2/atlas-tree/choices">MetaBot</a>, <a href="https://rankedboost.com/path-of-exile-2/atlas-tree/">RankedBoost</a> und <a href="https://maxroll.gg/poe2">Maxroll</a>. Die Grenzwerte für Waystones sind selbst festgelegt, die Regexe gelten für den englischen Client. Item-Icons: Grinding Gear Games. Diese Seite gehört nicht zu Grinding Gear Games.</p></footer>
 <div hidden>{"".join(f'<div id="{i}">{h}</div>' for i, h in TIPP_HTML.items())}</div><div id="tipp" hidden></div><div id="meld" role="status"></div><script>{JS}</script></body></html>'''
 seite = re.sub(r"(\d) %", "\\1\u00a0%", re.sub(r"\bab (?=\d)", "ab\u00a0", seite))                # Zahl und Prozentzeichen nie trennen
 if WEB:

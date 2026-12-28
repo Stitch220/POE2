@@ -83,6 +83,39 @@ RITUAL_TYP = {"Mageblood": "Tainted", "Headhunter": "Tainted", "The Fall of the 
               "Makoto": "Contaminated", "Agnar": "Contaminated", "Benevolence": "Contaminated", "Rathpith Globe": "Contaminated"}
 RITUAL_UNI = list(RITUAL_TYP)
 
+# ---------- Atlas ----------
+# A(Name, Zahl der Optionen, (Nummer, Text, wann)...). Die Nummer ist der Platz in der Liste im Spiel, von oben gezaehlt (poe2db, Liga-Version 1.0).
+# atlas = dict(baum, punkte, wahl: Punkte mit Auswahl, weg: [(ab wann, [Punkte in dieser Reihenfolge])], haupt: Auswahl im Haupt-Baum, master, info)
+A = lambda name, von, *opt: (name, von, [(*o, "")[:3] for o in opt])
+
+
+def teuerste(*opt):
+    """Bei den Essence-Punkten zaehlt nur der Preis: nimmt die Option, deren Greater Essence gerade am meisten bringt."""
+    preis = lambda o: sum(P.get("Greater Essence of " + n, 0) for n in o[2]) / len(o[2])
+    nr, text, _ = max(opt, key=preis)
+    return nr, text + ", heute am teuersten"
+
+
+DOWSING = teuerste((8, "Ruin", ["Ruin"]), (1, "Body", ["the Body"]), (2, "Mind", ["the Mind"]), (3, "Enhancement", ["Enhancement"]), (4, "Abrasion", ["Abrasion"]), (5, "Flames und Insulation", ["Flames", "Insulation"]),
+                   (6, "Ice und Thawing", ["Ice", "Thawing"]), (7, "Electricity und Grounding", ["Electricity", "Grounding"]))
+MUSTER = teuerste((6, "Opulence", ["Opulence"]), (1, "Battle", ["Battle"]), (2, "Sorcery", ["Sorcery"]), (3, "Haste und Alacrity", ["Haste", "Alacrity"]), (4, "Infinite", ["the Infinite"]), (5, "Seeking", ["Seeking"]), (7, "Command", ["Command"]))
+JOURNEY = A("The Journey Ahead", 3, (3, "Rarity"), (2, "Effectiveness", "starker Build"))
+NEMESIS = A("Nemesis Rising", 4, (3, "Additional Rare Monster"), (4, "Rarity", "wenn du oft stirbst"))
+VIERTES = A("History of the Precursors", 3, (1, "Viertes Tablet in Städten", "teuer"))
+GATE, MONO = "Nach dem ersten Gateway und den Enigma Chambers", "Nach dem Burning Monolith"
+
+# Alle 30 Punkte mit Auswahl im Haupt-Baum, gilt ueberall, wo im Kapitel nichts anderes steht
+HAUPT = [
+    ("Von Anfang an", [A("Essence Dowsing", 8, DOWSING), A("Unseen Rivers", 3, (1, "Primal")), A("Divined Blessing", 3, (1, "Seeking Shrine")), A("Blood on the Stones", 2, (1, "Stärkere Bosse")),
+                       A("Craftsman's Creed", 4, (1, "Strength, oder was du trägst")), A("Well-equipped Opponents", 3, (1, "Strength, oder was du trägst"))]),
+    (GATE, [JOURNEY, NEMESIS, A("Evolving Throngs", 2, (2, "Magic Pack Size")), A("The Chosen Path", 6, (5, "Essences")), A("Overlord's Domain", 3, (1, "Essence")), A("Overlord's Influence", 3, (1, "Strongbox")),
+            A("Fabled Showdown", 2, (2, "Extra Belohnung vom Boss"), (1, "Shrine-Buffs für dich", "wenn du oft stirbst")), A("Crystalline Patterns", 7, MUSTER), A("Legendary Duels", 3, (3, "Jewellery"))]),
+    (MONO, [A("Grass Mastery", 3, (3, "Effectiveness")), A("Desert Mastery", 3, (3, "Effectiveness")), A("Forest Mastery", 3, (3, "Rare Monsters")), A("Mountain Mastery", 3, (1, "Tablets")), A("Water Mastery", 3, (1, "Currency")),
+            A("Swamp Mastery", 3, (2, "Exalted werden Chaos Orbs")), A("History of the Ezomytes", 2, (1, "Grass")), A("History of the Faridun", 2, (1, "Desert")), A("History of the Vaal", 2, (1, "Forest")),
+            A("History of the Precursors", 3, (1, "Viertes Tablet in Städten")), A("Heart of Corruption", 3, (3, "Strongboxes")), A("Gift of the Cleansed", 3, (2, "Summoning Circles")), A("Corrupted Lattices", 4, (3, "Einmal mehr corrupten")),
+            A("Sacred Sap", 3, (1, "Mehr Sacred Spirits")), A("On the Wind", 2, (1, "Schnellere Spirits"), (2, "Spirits verschwinden nicht", "wenn du sie verlierst"))]),
+]
+
 M = [
     dict(
         id="abyss", name="Abyss", farbe="#0c332e", akzent="#8ff0bf",
@@ -103,7 +136,11 @@ M = [
             "Steht ein Rare in einer schwarzen Wolke, geh raus, lass es nachkommen und töte es draußen.",
             "Töte die Bosse im Lightless Void und in der Dark Domain. Sie geben immer eine Kulemak's Invitation."],
         achtung="Stirbst du in den Depths, kommst du nicht mehr hinein. Dort zählt deine Waystone, die Tablet-Mods wirken nicht.",
-        atlas="Balance of Power: Amanamu, Vile Treasures: Omens",
+        atlas=dict(baum="Abyss-Baum", punkte=35,
+                   wahl=[A("Balance of Power", 4, (1, "Amanamu", "günstig"), (3, "Ulaman", "teuer")), A("Vile Treasures", 3, (2, "Omens")), A("Lord of the Pit", 3, (2, "Effectiveness pro Grube")), A("Armaments of Evil", 3, (1, "1 Desecrated Modifier"))],
+                   weg=[("Von Anfang an", ["From Below", "Strange Aversions", "Rotting Bones", "Vile Treasures", "Balance of Power", "Dark Depths", "Ghastly Relics", "Lord of the Pit", "Sprawling Rupture", "Abyssal Ire", "Close to the Surface"]),
+                        ("Nach den Northern Abyssal Wounds", ["Unholy Influence", "Shadow of Undeath", "Dark Bloodlines", "Blessing of the Source"]), ("Nach den Southern Abyssal Wounds", ["Stir the Swarm", "Endless War"]), ("Zuletzt", ["Armaments of Evil"])],
+                   haupt=[VIERTES, A("The Chosen Path", 6, (4, "Rogue Exiles", "teuer")), A("Overlord's Domain", 3, (3, "Rogue Exile", "teuer")), A("Heart of Corruption", 3, (1, "Rogue Exiles", "teuer"))], master="Teuer mit Hilda: Ancient Inscriptions"),
         mix=dict(titel="Abyss mit Delirium", normal=[(2, "Abyss Tablet"), (1, "Delirium Tablet")], nebel=[(3, "Abyss Tablet")],
                  stein="Monster Rarity ab 40 % und Monster Effectiveness ab 29 %",
                  mods=[("Delirium Tablet", "Simulacrum Splinters und Fracturing Mirrors, beide ab 20 %")], rx=[(4, "Waystones", ABD_W), (5, "Tablets", ABD_T)]),
@@ -130,7 +167,11 @@ M = [
             "Deck mit einer Breachstone ein Stronghold auf. In der Hive Colony gibt es den Breachlord Sac.",
             "300 Breach Splinter ergeben einen Revelatory Wombgift. Daraus kommt die nächste Breachstone."],
         achtung="Gib Hiveblood am Genesis Tree aus, bevor 100.000 voll sind.",
-        atlas="Zuerst Moment of Risk, das macht aus 2 Rares 4. Danach Shape the Chains.",
+        atlas=dict(baum="Breach-Baum", punkte=32,
+                   wahl=[A("Breeding Program", 4, (1, "Lavish Wombgifts")), A("Shape the Chains", 3, (1, "Effectiveness of Rare Breach Monsters")), A("Tear Open the Rift", 2, (1, "Mods auf alle Maps am Stronghold")), A("Sole Purpose", 2, (2, "Mehr Skills von Ailith"))],
+                   weg=[("Von Anfang an", ["Breeding Program", "Moment of Risk", "Shape the Chains", "Diverse Control", "Growing Wealth", "Essence Transference", "Reality Wound", "Frantic Invasion", "Study the Chains", "Exquisite Design"]),
+                        ("Nach dem ersten Stronghold", ["Swelling Hives", "Provoke the Swarm"]), ("Nach Xesht", ["Tear Open the Rift", "Sole Purpose"]), ("Zuletzt", ["Flesh Flower", "Reactive Hiveseeding"])],
+                   haupt=[], master="Jado: Partial Translations", info="Moment of Risk macht aus 2 Rares 4. Hol ihn dir so früh wie möglich."),
         mix=dict(titel="Breach mit Delirium", normal=[(2, "Breach Tablet"), (1, "Delirium Tablet")], nebel=[(3, "Breach Tablet")],
                  stein="Monster Rarity ab 40 %, dazu Item Rarity und Monster Effectiveness zusammen ab 50 %",
                  mods=[("Breach Tablet", RARES), ("Delirium Tablet", "Simulacrum Splinters und Fracturing Mirrors, beide ab 20 %")],
@@ -155,7 +196,12 @@ M = [
             "Töte den Boss im Nebel. Nur dann kann ein Grand Mirror kommen.",
             "Leg den Nebel mit dem Grand Mirror auf eine Gegend mit einer Stadt. Lauf die Stadt zuletzt, bei 200 %."],
         achtung="Nach 4 bis 5 Sekunden außerhalb des Nebels ist es vorbei. Hol liegen gebliebene Beute erst nach dem Boss.",
-        atlas="„Is this about me... or you?“ für Splitter. Nie „I know your childhood fears...“, das geht nicht rückgängig.",
+        atlas=dict(baum="Delirium-Baum", punkte=31,
+                   wahl=[A("Recurring Nightmares", 2, (2, "Nebel auf 4 weitere Maps"), (1, "+30 % Deliriousness", "starker Build"))],
+                   weg=[("Von Anfang an", ["You can't just wake up from this one.", "The mirrors... the mirrors!", "There's nowhere to hide...", "Come on! Face me!"]), ("Nach dem ersten Simulacrum", ["You thought you were free?", "Is this about me... or you?"]),
+                        ("Nach dem ersten Grand Mirror", ["You can't scare me anymore!", "I see your true nature now!", "Are you sure you want to do that?", "Is that the best you've got?!"]), ("Nach dem Raven Trickster", ["Recurring Nightmares"]),
+                        ("Zuletzt", ["I'm not alone anymore!", "These demons are all your own...", "Get out of my head!"])],
+                   haupt=[], info="Mit „Is this about me... or you?“ lassen auch Monster im Nebel Simulacrum Splinters fallen. Lass „I know your childhood fears...“ aus, auch wenn 3 Punkte übrig bleiben: Es macht teure Emotions zu billigen und geht nicht rückgängig."),
         wahl=dict(titel="Simulacrum of Delusion: Was du nach jeder Welle nimmst", karten=[
             ("Immer", "Pure Emotions", "Mehr Monster, am wenigsten Gefahr"),
             ("Nur mit starkem Build", "Apex Predators", "Nach Welle 4 oder 5, wenn Bosse in Sekunden sterben"),
@@ -184,7 +230,12 @@ M = [
             "Mach alle Altäre der Map fertig und öffne erst danach das Belohnungsfenster.",
             "Sichere jedes Omen ab 4 Div mit Defer und würfle weiter."],
         achtung="Behalte etwa 2.000 Tribute übrig. Sonst kannst du nach dem letzten Reroll nichts mehr sichern.",
-        atlas="Traveller’s Woe auf Tainted und Spreading Darkness. Dann kommen mehr Gürtel, auch Mageblood und Headhunter.",
+        atlas=dict(baum="Ritual-Baum", punkte=36,
+                   wahl=[A("Traveller's Woe", 5, (3, "Tainted")), A("Invigorated Sacrifices", 3, (2, "10 % mehr Favours", "günstig"), (3, "Mehr Tribute, zähere Monster", "teuer"))],
+                   weg=[("Von Anfang an", ["Tempting Offers", "Patient Devotion", "Reborn in Shadow", "Bring Forth the Unseen", "From the Mists", "Traveller's Woe", "Between Two Worlds", "Ancient Enmities"]),
+                        ("Nach The Bodach", ["Spreading Darkness", "Invigorated Sacrifices", "Magnanimous Offerings", "Mysterious Rites"]),
+                        ("Nach dem Start vom Rite of the Nameless", ["Royal Tithe", "Hour of the Nameless", "Prayer and Pledge", "Royal Lenience", "Umbral Gathering", "Ongoing Chants"])],
+                   haupt=[VIERTES], master="Jado: Partial Translations, Unexpected Missions, Long Days", info="Tainted und Spreading Darkness bringen mehr Gürtel, auch Mageblood und Headhunter."),
     ),
     dict(
         id="expedition", name="Expedition", farbe="#0d2f45", akzent="#8fd8ff",
@@ -207,7 +258,12 @@ M = [
             "Nichts Gutes dabei? Zünde eine Sprengladung und geh zur nächsten Map.",
             "Nimm jede Mysterious Chest mit und töte Styrn. Er gibt immer ein neues Logbook."],
         achtung="Nutze die teuren Tablets nur in Grand Expeditions, nicht auf dem Weg dorthin.",
-        atlas="Evolutionary Pressure und Improved Calibration, Atlas-Master Doryani",
+        atlas=dict(baum="Expedition-Baum", punkte=24,
+                   wahl=[A("Steady Development", 2, (1, "Remnant")), A("Strategic Advantage", 2, (2, "Runic Monsters mit weniger Life", "günstig"), (1, "Nur auf 50 % der Monster warten", "teuer")),
+                         A("Expanding Territory", 2, (2, "Mehr Expeditions", "günstig"), (1, "Mehr Remnants", "teuer")), A("Calculated Investment", 3, (3, "Item Quantity pro Runic Modifier")),
+                         A("Double or Nothing", 3, (1, "25 % Chance auf einen Runic Modifier mehr"), (2, "Keine Runic Modifiers", "wenn du oft stirbst")), A("Cultivate the Sea", 6, (3, "Grass"))],
+                   weg=[("Von Anfang an", ["Steady Development", "Strategic Advantage", "Sown Seeds", "Expanding Territory", "Gaining Traction", "Calculated Investment", "Feeling Lucky?", "Face the Past", "Buried Ambition", "The Quest Continues", "Double or Nothing", "Cultivate the Sea"])],
+                   haupt=[A("Grass Mastery", 3, (3, "Effectiveness"))], master="Doryani: Evolutionary Pressure, Improved Calibration"),
     ),
     dict(
         id="temple", name="Vaal Temple", farbe="#4a3208", akzent="#ffd36b",
@@ -222,7 +278,11 @@ M = [
             "Leg die guten Räume neben den Weg und bring sie auf Stufe 3.",
             "Besieg den Architect ab Map-Level 75. Danach kommst du zu Atziri."],
         achtung="Nach jedem Lauf zerfallen etwa 10 % der Räume. Leg unwichtige ans Ende, dann trifft es die.",
-        atlas="Forest Mastery, Atlas-Master Jado",
+        atlas=dict(baum="Temple-Baum", punkte=36,
+                   wahl=[A("Atziri's Assets", 4, (3, "Temple Currency"))],
+                   weg=[("Von Anfang an", ["Stolen Authority", "Training and Preparation", "Power Relays", "Efficient Arteries", "Transcendent Progress", "Xipocado's Machinations", "Protected Treasures", "Expanded Designs", "Offerings to the Queen", "Patrolling Legions", "Military Reinforcements"]),
+                        ("Nach dem Architect", ["Secrets of the Ancients", "Royal Prerogative"]), ("Nach Atziri", ["Bloodrite Vestments", "Atziri's Assets", "Riches of the Empire", "The Lost Architect"]), ("Zuletzt", ["Loyal Gatekeepers"])],
+                   haupt=[A("History of the Vaal", 2, (1, "Forest")), A("Forest Mastery", 3, (3, "Rare Monsters"))], master="Jado: Partial Translations, Untold Histories", info="Mit Forest kommen in Vaal-Städten mehr Rares."),
     ),
     dict(
         id="essence", name="Essence", farbe="#1c1f5c", akzent="#b7bdff",
@@ -237,7 +297,10 @@ M = [
             "Tausche drei unbeliebte an der Forgemaster’s Bench gegen eine zufällige."],
         achtung="Der beste Start ohne Geld. Es klappt schon beim Aufdecken des Atlas, auch mit schwachem Build.",
         achtung_titel="Gut zu wissen",
-        atlas="Overlord’s Domain, dann hast du drei Essences pro Map",
+        atlas=dict(wahl=[A("Essence Dowsing", 8, DOWSING), A("Crystalline Patterns", 7, MUSTER), A("Overlord's Domain", 3, (1, "Essence")), A("The Chosen Path", 6, (5, "Essences")), A("Heart of Corruption", 3, (2, "Essences")), A("Corrupted Lattices", 4, (3, "Einmal mehr corrupten"))],
+                   weg=[("Von Anfang an", ["Edict's Aftermath", "Multi-Dimensional Lattice", "Essence Dowsing", "Desert Adept"]), (GATE, ["Crystalline Overgrowth", "Crystalline Patterns", "Overlord's Domain", "The Chosen Path", "Irregular Stones"]),
+                        (MONO, ["Heart of Corruption", "Intensifying Energies", "Corrupted Lattices"])],
+                   haupt=[], info="Overlord’s Domain gibt dir die dritte Essence pro Map."),
     ),
     dict(
         id="bosse", name="Citadels", farbe="#4a1f0c", akzent="#ffb37a",
@@ -254,7 +317,10 @@ M = [
             "Ein glatter oranger Strahl zeigt die Halls mit Origin Spark und Origin Cradle.",
             "Verkauf die Fragmente."],
         achtung="Kämpf nicht selbst gegen den Arbiter of Ash. Das kostet im Schnitt 11 Div pro Stunde.",
-        atlas="The Aberration bringt 16 Div pro Stunde, Kulemak 10. Beides ist berechnet, nicht gespielt.", atlas_titel="Andere Bosse, die sich lohnen",
+        neben=("Andere Bosse, die sich lohnen", "The Aberration bringt 16 Div pro Stunde, Kulemak 10. Beides ist berechnet, nicht gespielt."),
+        atlas=dict(wahl=[A("Fabled Showdown", 2, (2, "Extra Belohnung vom Boss"), (1, "Shrine-Buffs für dich", "wenn du oft stirbst")), A("Overlord's Domain", 3, (1, "Essence")), A("Overlord's Influence", 3, (1, "Strongbox")), A("History of the Precursors", 3, (2, "Stärkerer Citadel-Boss"))],
+                   weg=[("Von Anfang an", ["Serle's Legacy", "Eons of Domination", "Swamp Adept"]), (GATE, ["Mutating Monsters", "Fabled Showdown", "Overlord's Domain", "Overlord's Influence"]), (MONO, ["Spires of the Precursors", "History of the Precursors"])],
+                   haupt=[], info="Spires of the Precursors deckt an jedem Tower 33 % mehr auf. So findest du die Citadels schneller."),
     ),
     dict(
         id="tablets", name="Tablets farmen", farbe="#37322b", akzent="#ecd6b4",
@@ -270,7 +336,10 @@ M = [
             "Guter Mod dabei? Dann Regal Orb und Exalted Orb, bis vier Mods drauf sind.",
             "Tausche drei schlechte an der Forgemaster’s Bench gegen ein neues."],
         achtung="Prüf den Preis bei jedem Treffer. Nur seltene Kombinationen sind viel wert.",
-        atlas="Mountain Mastery: 50 % mehr Tablets",
+        atlas=dict(wahl=[A("Mountain Mastery", 3, (1, "60 % mehr Tablets")), A("History of the Faridun", 2, (2, "Mountain")), A("Cultivate the Sea", 6, (2, "Mountain", "im Expedition-Baum")), NEMESIS],
+                   weg=[("Von Anfang an", ["Eons of Domination", "Eons of Contamination", "Eons of Escalation", "Mountain Adept"]), (GATE, ["Nemesis Rising", "Uncommon Alliances"]), (MONO, ["Mountain Mastery", "History of the Faridun", "Environment of the Exceptional"]),
+                        ("Nach den Halls und der Fortress", ["Matriarch's Power", "Divine Power"])],
+                   haupt=[], master="Jado: Partial Translations, Unexpected Missions", info="Lauf danach vor allem Mountain-Maps."),
     ),
     dict(
         id="castles", name="Castles", farbe="#22303a", akzent="#ff9a90",
@@ -285,7 +354,7 @@ M = [
             "Sind alle drei Castles offen, greif keine weiteren Felder an.",
             "Verkauf die Signets. Der Kampf gegen Sevira lohnt sich nur mit Glück."],
         achtung="Halte deine Army Power bei 3.000 bis 4.000. Mit ihr wachsen auch die Gegner.",
-        atlas="Hidden Patterns und Improved Calibration, Atlas-Master Doryani",
+        atlas=dict(wahl=[JOURNEY, NEMESIS, A("Evolving Throngs", 2, (2, "Magic Pack Size"))], weg=[], haupt=[], master="Doryani: Hidden Patterns, Improved Calibration", info="Castles haben keinen eigenen Baum und keine eigenen Punkte."),
     ),
 ]
 KACHEL = {"delirium": "knapp 3 Div pro Map", "tablets": "2,5 bis 8 Div pro Treffer"}     # kuerzer fuer die Kacheln
@@ -301,7 +370,11 @@ IDOLE = dict(
         "Azmeri: Lass den Spirit durch die Gruppen fliegen, bis er ein seltenes Monster oder den Boss besetzt.",
         "Töte erst die berührten Monster und das besetzte zum Schluss."],
     achtung="Kauf keine Idole im Belohnungsfenster vom Ritual. Sie sind fast wertlos.",
-    atlas="Spirit-Touched Spoils: 50 % mehr Chance auf Idole",
+    atlas=dict(wahl=[A("Unseen Rivers", 3, (1, "Primal")), A("The Chosen Path", 6, (3, "Azmeri Spirits")), A("Overlord's Influence", 3, (3, "Azmeri Spirit")), A("On the Wind", 2, (1, "Schnellere Spirits"), (2, "Spirits verschwinden nicht", "wenn du sie verlierst")),
+                     A("Sacred Sap", 3, (3, "Spirits werden schneller stark")), A("Gift of the Cleansed", 3, (3, "Azmeri Spirits"))],
+               weg=[("Von Anfang an", ["Delwyn's Tracking", "Light of the Draíocht", "Unseen Rivers", "Grass Adept"]), (GATE, ["Viridi's Sacrifice", "Curious Spirits", "Symbiotic Strongboxes", "The Chosen Path", "Overlord's Influence"]),
+                    (MONO, ["Spirit-Touched Spoils", "On the Wind", "Sacred Sap", "Gift of the Cleansed"])],
+               haupt=[], info="Spirit-Touched Spoils gibt 50 % mehr Chance auf Idole. Für den Bodach gilt der Ritual-Baum."),
     rx=[(2, "Tablets mit Azmeri Spirits", '"azmeri spir"')],
 )
 
@@ -338,7 +411,7 @@ TIPPS = {
     "Breachstone": ("Aus einem Revelatory Wombgift am Genesis Tree. Den bekommst du für 300 Breach Splinter.", ["Setz sie im Atlas auf eine leere Breach-Gegend. Dort erscheint ein Stronghold."]),
     "breach:Divine Orb": ("Vor allem von den Rares, die in der Mitte kommen, wenn die Breach stabil ist. Dazu aus dem Genesis Tree.", ["Mehr Rares heißt mehr Orbs. Darum lohnt sich „spawn 2 additional Rare Monsters“."]),
     "breach:Perfect Exalted Orb": ("Von den Rares in der Mitte der Breach.", []),
-    "Refined Necrotic Catalyst": ("Aus Lavish Wombgifts am Genesis Tree, mit den Punkten für Jewel-Catalysts.", ["Stell Breeding Program auf Lavish Wombgift."]),
+    "Refined Necrotic Catalyst": ("Aus Lavish Wombgifts am Genesis Tree, mit den Punkten für Jewel-Catalysts.", ["Nimm beim Atlas-Punkt Breeding Program Auswahl 1, Lavish Wombgifts."]),
     "Uul-Netol's Embrace": (_XESHT, [_HAND]), "Tul's Stillness": (_XESHT, [_HAND]), "Xoph's Pyre": (_XESHT, [_HAND]), "Esh's Radiance": (_XESHT, [_HAND]), "Xesht's Reliquary Key": (_XESHT, [_HAND]), "Controlled Metamorphosis": ("Xesht, der Boss hinter dem Breachlord Sac. Selten.", [_HAND]),
     "Skin of the Loyal": (_XESHT, []), "Breachlord's Rift": ("Tul und Esh in der Hive Colony. Selten.", []), "Breachlord's Amalgam": ("Tul und Esh in der Hive Colony. Selten.", []), "Esh's Prowess": ("Tul und Esh in der Hive Colony. Selten.", []), "Tul's Avalanche": ("Tul und Esh in der Hive Colony. Selten.", []),
 
