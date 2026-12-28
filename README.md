@@ -14,3 +14,5 @@ Stündlich neu sind nur die Preise. Die Gewinne pro Stunde sind Messwerte von Fa
 Bei „Selten“ und „Uniques“ erscheint ein Item nur, wenn es gerade mindestens 1 Div wert ist. Die Grenze steht in `inhalt.py` (`AB`). Neue Items brauchen dort einen Eintrag und ein Bild in `icons.json`, sonst werden sie ausgelassen.
 
 Die Atlas-Angaben stehen in `inhalt.py` bei `atlas` und `HAUPT`. Die Nummer ist der Platz der Option in der Liste im Spiel (Quelle: poe2db). Bei Essence Dowsing und Crystalline Patterns rechnet die Seite die Nummer aus den aktuellen Preisen aus.
+
+Die Preise der gesuchten Tablet-Mods stehen fest in `inhalt.py` (`TAFEL`), weil poe.ninja nur ganze Tablets kennt. Sie werden von Hand nachgetragen, die Grenze steht in `AB_T_CHAOS`.

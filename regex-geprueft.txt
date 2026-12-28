@@ -28,3 +28,7 @@
 "le: 0" "m rarity: .3[5-9]|ss: .[2-9]|r rarity: .[2-9]|rarity: .([4-9]|1\d\d)" "ess: |r rarity: .([4-9]|1\d\d)|ze: .[2-9]\d" "m rarity: .[3-9]|ss: .[2-9]|ze: .[2-9]\d|rarity: .([4-9]|1\d\d)" "ess: |r rari" "ss: .(29|[3-9])|r rari|m rarity: .[2-9]"
 "g favours [23]|[5-7]\d% increased chance to be o|deferring.*(2[5-9]|30)%|hiveb|hes in map spawn [245]|twice|four add|al depths|(2\d|30)% increased (stack|fract|mirror sh)"
 "azmeri spir"
+"nal (random|crystal|verisium r)|w rerolling|spawn 2 add|d in ice|^uniq"
+"to be o|sed stack|mber of rare|hiveb" "^deferr|fract|r rarity|wombg"
+"w rerolling|[5-7]\d% increased chance to be o|deferring.*(2[5-9]|30)%|hiveb|wombg|hes in map spawn [245]|twice|four add|al depths|(2\d|30)% increased (stack|fract|mirror sh)|nal (random|crystal|verisium r)|d in ice|^uniq"
+"ritual tab" "w rerolling|[5-7]\d% increased chance to be o|deferring.*(2[5-9]|30)%"

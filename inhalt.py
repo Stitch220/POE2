@@ -1,5 +1,5 @@
 # Inhalt der Seite, bewusst kurz: Waystone, Tablets, Beute, Ablauf. Die Preise kommen aus preise.csv und kurs.txt (geholt von preise.py bei poe.ninja).
-import csv, pathlib
+import csv, json, pathlib, urllib.parse
 
 HIER = pathlib.Path(__file__).resolve().parent
 _k = (HIER / "kurs.txt").read_text(encoding="utf-8").strip().split(";")
@@ -59,11 +59,13 @@ AB_BR_W = '"le: 0" "iveness: .(29|[3-9]\\d)" "m rarity: .[2-9]\\d"'
 DE_W = '"le: 0" "r rarity: .([4-9]|1\\d)\\d" "k size: "'
 DE_T = '"delirium tab" "(2\\d|30)% (increased (stack|fract|mirror sh)|more l)"'
 RI_W = '"le: 0" "k size: .[2-9]\\d" "r rarity: .([2-9]|1\\d)\\d"'
-RI_T = '"ritual tab" "g favours [23]|[5-7]\\d% increased chance to be o|deferring.*(2[5-9]|30)%"'
+RI_T = '"ritual tab" "w rerolling|[5-7]\\d% increased chance to be o|deferring.*(2[5-9]|30)%"'
 EX_W = '"le: 0" "iveness: .(29|[3-9]\\d)" "m rarity: "'
 FARM_T = '"irradiated tab" "y of waystones" "^monsters h"'
 STASH_W = '"le: 0" "m rarity: .3[5-9]|ss: .[2-9]|r rarity: .[2-9]|rarity: .([4-9]|1\\d\\d)" "ess: |r rarity: .([4-9]|1\\d\\d)|ze: .[2-9]\\d" "m rarity: .[3-9]|ss: .[2-9]|ze: .[2-9]\\d|rarity: .([4-9]|1\\d\\d)" "ess: |r rari" "ss: .(29|[3-9])|r rari|m rarity: .[2-9]"'
-STASH_T = '"g favours [23]|[5-7]\\d% increased chance to be o|deferring.*(2[5-9]|30)%|hiveb|hes in map spawn [245]|twice|four add|al depths|(2\\d|30)% increased (stack|fract|mirror sh)"'
+STASH_T = '"w rerolling|[5-7]\\d% increased chance to be o|deferring.*(2[5-9]|30)%|hiveb|wombg|hes in map spawn [245]|twice|four add|al depths|(2\\d|30)% increased (stack|fract|mirror sh)|nal (random|crystal|verisium r)|d in ice|^uniq"'
+SUCH_1 = '"nal (random|crystal|verisium r)|w rerolling|spawn 2 add|d in ice|^uniq"'            # ein Mod reicht
+SUCH_2 = '"to be o|sed stack|mber of rare|hiveb" "^deferr|fract|r rarity|wombg"'              # erst zwei zusammen sind etwas wert
 
 # ---------- Mechaniken ----------
 # tabs:  (Anzahl, Icon, Mods die drauf muessen, Mods die gut dazu passen, anderer Name, Preis)
@@ -116,6 +118,75 @@ HAUPT = [
             A("Sacred Sap", 3, (1, "Mehr Sacred Spirits")), A("On the Wind", 2, (1, "Schnellere Spirits"), (2, "Spirits verschwinden nicht", "wenn du sie verlierst"))]),
 ]
 
+# ---------- Gesuchte Mods auf Tablets (Kapitel "Tablets farmen") ----------
+# Preise bei Farm of Exile nachgesehen (verlangte Preise auf der Handelsseite, volle 10 uses), nicht automatisch. Grenze: 20 Chaos.
+AB_T_CHAOS = 20
+_ST = dict(reroll=120737942, omens=4219853180, defer=1345835998, zufall=588512487, exile=3550168289, eff=2065500219, rares=3793155082, mrar=4142653832, irar=2306002879, mod3=3371085671,
+           breach=3762913035, hive=2778285247, womb=472809816, stack=3836551197, fract=551040294, crystal=1940774881, beacon=3937291366, remnant=3653794255, ice=1183698646, azmeri=775597083)
+
+
+def handel(typ="", mods=(), name=""):
+    """Link zur Handelsseite: diese Sorte, diese Mods, volle 10 uses, billigstes Angebot zuerst."""
+    f = [{"id": f"explicit.stat_{_ST[m[0]]}", **({"value": {"min": m[1]}} if m[1:] else {})} for m in mods]
+    if mods: f.append({"id": "pseudo.pseudo_number_of_uses_remaining", "value": {"min": 10}})
+    q = {"query": {"status": {"option": "securable"}, **({"name": name} if name else {"type": typ}), "stats": [{"type": "and", "filters": f}]}, "sort": {"price": "asc"}}
+    return "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast?q=" + urllib.parse.quote(json.dumps(q, separators=(",", ":")), safe="")
+
+
+def Z(mods, preis, suche, tipp, gut="", alt=False):
+    """Eine Zeile der Tafel. Der erste Mod ist der wichtigste. alt: Preis aus einer frueheren Liga, ohne Preis steht "Preis offen" da."""
+    return dict(mods=mods, preis=preis, suche=suche, tipp=tipp, gut=gut, alt=alt)
+
+
+ZUFALL = "1 additional random Modifier"
+T_UNI = {"The Grand Project": ["Hält nur 1 Map und wirkt nur an einem Tower.", "Verkaufen lohnt sich für die meisten mehr als selbst nutzen."], "Anoint in Blood": ["Hält 3 Maps.", "Es gibt nur wenige Angebote, der Preis schwankt."],
+         "Visions of Paradise": ["Hält nur 1 Map."], "Unforeseen Consequences": ["Hält nur 1 Map.", "Gesucht für Abyss in Städten."], "Freedom of Faith": ["Hält 5 Maps.", "Gesucht für Ritual."], "Mastered Domain": ["Hält nur 1 Map."],
+         "Season of the Hunt": ["Hält 5 Maps."], "Clear Skies": ["Hält 5 Maps."], "Cruel Hegemony": ["Hält 5 Maps."], "Wraeclast Besieged": ["Hält 5 Maps.", "Nur mit 4 oder 5 additional Rare Monsters gesucht."]}
+TAFEL = dict(
+    titel="Diese Mods willst du",
+    text=f"Alles ab {AB_T_CHAOS} Chaos, das ist etwa 1 Div. Gelb ist der Mod, auf den es ankommt.",
+    rx=[(3, "Tablets mit einem Top-Mod", SUCH_1), (4, "Tablets mit guter Kombination", SUCH_2)],
+    jetzt=[
+        ("Ritual Tablet", [
+            Z(["rerolling Favours 1 bis 3 additional times"], "8,5 Div", [("reroll",)], ["Der Preis gilt schon für einen zusätzlichen Reroll. Mit 3 kannst du mehr verlangen.", "Hast du nur 1 oder 2, kann ein Divine Orb die Zahl neu würfeln."], "chance to be Omens, increased Tribute"),
+            Z(["increased chance to be Omens", "Deferring costs reduced Tribute"], "1,1 Div", [("omens",), ("defer",)], ["Gut ist die Chance auf Omens ab 50 %, möglich sind 70 %."]),
+        ]),
+        ("Irradiated Tablet", [
+            Z([ZUFALL, EFF], "8,4 Div", [("zufall", 1), ("eff",)], ["Gesucht für die Grand Expedition.", "Am 21.12. waren es noch 210 Chaos, jetzt sind es 169."]),
+            Z([ZUFALL, "increased number of Rare Monsters"], "4,6 Div", [("zufall", 1), ("rares",)], ["Gesucht für die Grand Expedition."]),
+            Z([ZUFALL, "increased Rarity of Items found"], "2,5 Div", [("zufall", 1), ("irar",)], ["Gesucht für die Grand Expedition."]),
+        ]),
+    ],
+    offen=[
+        ("Expedition Tablet", [
+            Z(["additional Verisium Remnant", ZUFALL, "number of Rare Monsters oder Rarity"], "Oktober: ab 150 Div", [("remnant",), ("zufall", 1)], ["Diesen Preis gab es nur mit allen drei Mods, in einer anderen Liga.", "Prüf auch Tablets, die nur additional Verisium Remnant haben."], "additional Runic Modifier", True),
+            Z(["1 Additional Boss encased in ice", "Unique Monsters have 1 additional Rare Modifier"], "", [("ice",), ("mod3",)], ["Erst beide Mods zusammen machen das Tablet gefragt."]),
+        ]),
+        ("Breach Tablet", [
+            Z(["spawn 2 additional Rare Monsters", "Effectiveness oder Rarity of Items"], "Juni: 10 bis 30 Div", [("breach", 2), ("eff",)], ["Der Link sucht mit Effectiveness. Mit Rarity of Items musst du den Mod dort austauschen."], "Effectiveness of Rare Breach Monsters", True),
+            Z(["spawn 2 additional Rare Monsters"], "Juni: mehrere Div", [("breach", 2)], ["Im Juni konnten noch 3 kommen, jetzt sind 2 das Höchste."], "", True),
+            Z(["Quantity of Hiveblood", "Quantity of Wombgifts"], "", [("hive", 45), ("womb", 45)], ["Einzeln bringen sie nur 10 und 14 Chaos. Zusammen auf einem Tablet sind sie gefragter."]),
+        ]),
+        ("Temple Tablet", [
+            Z(["Unique Monsters have 1 additional Rare Modifier"], "Juni: ab 5 Div", [("mod3",)], ["Zusammen mit „add a Vaal Beacon Unique Monster“ waren es im Juni über 45 Div."], "add a Vaal Beacon Unique Monster", True),
+            Z(["additional Crystal from Vaal Beacons"], "Juni: 1 bis 3 Div", [("crystal",)], ["Der Mod rollt von 5 bis 10 %. Höher ist besser."], "", True),
+        ]),
+        ("Delirium Tablet", [
+            Z(["Stack size of Simulacrum Splinters", "increased Fracturing Mirrors", "Effectiveness oder Rarity of Items"], "Juni: ab 7 Div", [("stack", 20), ("fract", 20)], ["Der Link sucht nur die beiden Delirium-Mods, beide ab 20 %.", "Einzeln sind sie fast nichts wert."], "more likely to spawn Unique Bosses", True),
+        ]),
+        ("Abyss Tablet", [
+            Z(["increased number of Rare Monsters", "increased Monster Rarity"], "", [("rares",), ("mrar",)], ["Mit einem guten Abyss-Mod dazu waren solche Tablets im Juni fast immer wertvoll."], "four additional Abysses, Effectiveness for each closed Pit"),
+            Z(["1 additional Rogue Exile"], "", [("exile", 1)], ["Auf einem Abyss Tablet ist der Mod viel teurer als auf anderen Sorten. Dort bringt er nur etwa 1 Chaos."]),
+        ]),
+        ("Overseer Tablet", [
+            Z(["1 oder 2 additional Azmeri Spirits"], "", [("azmeri",)], ["Overseer ist die am wenigsten gefragte Sorte. Rechne eher mit wenig."], "Rarity und Quantity of Items dropped by Map Bosses"),
+        ]),
+    ],
+    jede=("Auf jeder Sorte prüfen", ZUFALL, "Der Mod kann auf jedes Tablet kommen. Einen sicheren Preis gibt es nur für Irradiated.", "Macht jeden Treffer teurer: Effectiveness, number of Rare Monsters, Monster Rarity, Rarity of Items"),
+    klein=[("Breach Tablet", "Quantity of Wombgifts", 14), ("Breach Tablet", "Quantity of Hiveblood", 10), ("Ritual Tablet", "Deferring und Rerolling costs reduced Tribute", 10), ("Irradiated Tablet", "Effectiveness und Rarity of Items", 7),
+           ("Abyss Tablet", "additional Rare Monsters und Abyssal Modifiers", 3), ("Abyss Tablet", "lead to an Abyssal Depths", 3)],
+)
+
 M = [
     dict(
         id="abyss", name="Abyss", farbe="#0c332e", akzent="#8ff0bf",
@@ -124,8 +195,8 @@ M = [
         var=[
             dict(name="Günstig", titel="Amanamu, viele Depths", tabs=[(3, "Abyss Tablet", ["Das billigste reicht"], ["lead to an Abyssal Depths"], "", "je 3 Chaos")],
                  einsatz="9 Chaos", kosten=9 / CHAOS, gewinn="24 Div", gew=24, woher="gemessen in 20 Maps", rx=[(2, "Tablets", AB_T)], info="In einem größeren Test mit über 150 Maps waren es im Schnitt 12 Div pro Stunde."),
-            dict(name="Teuer", titel="Ulaman, nur in Städten", tabs=[(1, "Unforeseen Consequences", ["14 bis 18 additional Abysses"], []), (3, "Irradiated Tablet", ["1 additional Rogue Exile"], [], "andere Tablets, je eine Sorte", "zusammen etwa 15 Div")],
-                 einsatz="17 Div", kosten=17, gewinn="19 Div", gew=19, woher="gemessen in 30 Maps", rx=[(3, "Tablets, teuer", '"nal rogue"')], info="Braucht den vierten Platz in Städten und Waystones mit 8 Mods und Monster Rarity ab 30 %."),
+            dict(name="Teuer", titel="Ulaman, nur in Städten", tabs=[(1, "Unforeseen Consequences", ["14 bis 18 additional Abysses", "hält nur 1 Map"], [], "", f"{geld(unique('Unforeseen Consequences')[1])} pro Map"), (3, "Irradiated Tablet", ["1 additional Rogue Exile"], [], "andere Sorten, je eine", "je etwa 1 Chaos")],
+                 einsatz="17 Div", kosten=17, gewinn="19 Div", gew=19, woher="gemessen in 30 Maps", rx=[(3, "Tablets, teuer", '"nal rogue"')], info="Nimm Rogue Exile nicht auf einem Abyss Tablet, dort ist der Mod viel teurer. Braucht den vierten Platz in Städten und Waystones mit 8 Mods und Monster Rarity ab 30 %."),
         ],
         rx_w=[(1, "Waystones", AB_W)], rx_t=[],
         beute=[T("Kulemak's Invitation", "40 % des Gewinns"), T("Omen of Light", "37 % des Gewinns"), T("Omen of Abyssal Echoes", "19 % des Gewinns")],
@@ -152,8 +223,8 @@ M = [
         var=[
             dict(name="Günstig", titel="Hiveblood und Wombgifts", tabs=[(1, "Breach Tablet", ["Quantity of Hiveblood ab 50 %"], [], "", "10 Chaos"), (2, "Breach Tablet", ["Quantity of Wombgifts ab 50 %"], [RARES], "", "je 14 Chaos")],
                  einsatz="34 Chaos", kosten=34 / CHAOS, gewinn="27 Div", gew=27, woher="gemessen in 50 Maps", rares=(4, 0, 4), rx=[(2, "Tablets", BR_T)]),
-            dict(name="Teuer", titel="So viele Rares wie möglich", tabs=[(1, "Wraeclast Besieged", ["spawn 4 oder 5 additional Rare Monsters"], []), (2, "Breach Tablet", [RARES], ["Effectiveness of Rare Breach Monsters"], "", "im Juni je 1 bis 2 Div")],
-                 einsatz="etwa 3 Div", kosten=3.3, gewinn="26 Div", gew=26, alt=True, woher="gemessen in 50 Maps, aber im Juni vor 1.0", rares=(4, 9, 0), rx=[(3, "Tablets, teuer", BR_R)], info="Nur mit starkem Build. Prüf den Preis der Breach Tablets vor dem Kauf, für 1.0 gibt es keinen verlässlichen Wert."),
+            dict(name="Teuer", titel="So viele Rares wie möglich", tabs=[(1, "Wraeclast Besieged", ["spawn 4 oder 5 additional Rare Monsters"], []), (2, "Breach Tablet", [RARES], ["Effectiveness of Rare Breach Monsters"], "", "im Juni mehrere Div")],
+                 einsatz="geschätzt ab 4 Div", kosten=4, kosten_alt=True, gewinn="26 Div", gew=26, alt=True, woher="gemessen in 50 Maps, aber im Juni vor 1.0", rares=(4, 9, 0), rx=[(3, "Tablets, teuer", BR_R)], info="Nur mit starkem Build. Prüf den Preis der Breach Tablets vor dem Kauf, für 1.0 gibt es keinen verlässlichen Wert."),
         ],
         tab_info="Auf jedes Tablet gehören dazu Monsters have increased Effectiveness und Rarity of Items. Vier Rares hast du mit dem Atlas-Punkt Moment of Risk immer.",
         rx_w=[(1, "Waystones", BR_W)], rx_t=[],
@@ -216,7 +287,7 @@ M = [
             dict(name="Günstig", titel="Kette mit Head of the King", tabs=[(1, "Freedom of Faith", ["doppelt so viele Rerolls"], []), (1, "Ritual Tablet", ["Deferring costs reduced Tribute", "Rerolling costs reduced Tribute"], [], "", "11 Chaos"),
                        (1, "Ritual Tablet", ["Deferring costs reduced Tribute", "increased chance to be Omens ab 50 %"], [], "", "1,1 Div")],
                  einsatz="11 Div", kosten=11, gewinn="44 Div", gew=44, woher="gemessen in 10 Maps", rx=[]),
-            dict(name="Teuer", titel="In Städten, vier Tablets", tabs=[(1, "Freedom of Faith", ["doppelt so viele Rerolls"], []), (1, "Ritual Tablet", ["rerolling Favours 3 additional times"], [], "", "8,4 Div"),
+            dict(name="Teuer", titel="In Städten, vier Tablets", tabs=[(1, "Freedom of Faith", ["doppelt so viele Rerolls"], []), (1, "Ritual Tablet", ["rerolling Favours 1 bis 3 additional times"], [], "", "ab 8,5 Div"),
                        (2, "Ritual Tablet", ["Deferring costs reduced Tribute", "Rerolling costs reduced Tribute"], [], "", "je 10 Chaos")],
                  einsatz="22 Div", kosten=22, gewinn="37 Div", gew=37, woher="gemessen in 6 Maps", rx=[]),
         ],
@@ -244,7 +315,7 @@ M = [
         var=[
             dict(name="Günstig", titel="Zum Anfangen", tabs=[(3, "Irradiated Tablet", [EFF, "Rarity of Items found"], [])],
                  einsatz="unter 1 Div", kosten=1, gewinn="gut 5 Div", gew=5, woher="Angabe, nicht gemessen", rx=[(2, "Tablets", '"^monsters h" "y of items f|r of rare"')]),
-            dict(name="Teuer", titel="Mehr Mods auf jeder Map", tabs=[(1, "Irradiated Tablet", ["1 additional random Modifier", EFF], [], "", "8,3 Div"), (1, "Irradiated Tablet", ["1 additional random Modifier", "number of Rare Monsters"], [], "", "4,5 Div"),
+            dict(name="Teuer", titel="Mehr Mods auf jeder Map", tabs=[(1, "Irradiated Tablet", ["1 additional random Modifier", EFF], [], "", "8,4 Div"), (1, "Irradiated Tablet", ["1 additional random Modifier", "number of Rare Monsters"], [], "", "4,6 Div"),
                        (1, "Irradiated Tablet", ["1 additional random Modifier", "Rarity of Items found"], [], "", "2,5 Div")],
                  einsatz="15 Div", kosten=15, gewinn="48 Div", gew=48, woher="gemessen in 67 Maps", rx=[(3, "Tablets, teuer", '"nal random"')]),
         ],
@@ -267,9 +338,10 @@ M = [
     ),
     dict(
         id="temple", name="Vaal Temple", farbe="#4a3208", akzent="#ffd36b",
-        gewinn="2 bis 5 Div pro Lauf", woher="Angabe, nicht gemessen", einsatz="3 Chaos für 10 Maps",
+        gewinn="2 bis 5 Div pro Lauf", woher="Angabe, nicht gemessen", einsatz="ab 3 Chaos für 10 Maps",
         stein=["T15 mit 6 Mods", "Welche Mods, ist egal"],
         tabs=[(3, "Temple Tablet", ["chance to gain an additional Crystal"], ["number of Rare Monsters", EFF])],
+        tab_info="Mit dem Crystal-Mod sind sie teurer, ohne ihn kosten sie etwa 1 Chaos. Zum Anfangen reichen die billigen.",
         rx_w=[], rx_t=[(2, "Tablets", '"temple tab" "nal crystal"')],
         beute=[T("Orb of Extraction"), T("Vaal Catalysing Infuser"), T("Architect's Orb", "aus der Corruption Chamber"), T("Vaal Cultivation Orb", "aus der Sacrificial Chamber"), T("Core Destabiliser", "aus dem Alchemy Lab"), T("Crystallised Corruption", "aus Thaumaturgy")],
         mehr=["Atziri's Communion", "Zerphi's Infamy", "Guatelitzi's Thesis", "Jiquani's Thesis", "Quipolatl's Thesis", "Vaal Blacksmith's Infuser", "Kamasa's Orb of Sacrifice"], uni=[],
@@ -324,18 +396,19 @@ M = [
     ),
     dict(
         id="tablets", name="Tablets farmen", farbe="#37322b", akzent="#ecd6b4",
-        gewinn="2,5 bis 8 Div pro gutem Tablet", woher="keine Messung pro Stunde", einsatz="ab 6 Chaos für 10 Maps",
+        gewinn="1 bis 8,5 Div pro gutem Tablet", woher="keine Messung pro Stunde", einsatz="ab 6 Chaos für 10 Maps", tafel=TAFEL,
         stein=["T15 mit 6 Mods", "Waystone Drop Chance ab 100 %", "Monster Effectiveness ab 29 %"],
         tabs=[(3, "Irradiated Tablet", ["Quantity of Waystones found ab 30 %", EFF], [])],
-        rx_w=[(1, "Waystones", '"le: 0" "p chance: .\\d\\d\\d" "iveness: .(29|[3-9]\\d)"')],
-        rx_t=[(2, "Tablets zum Benutzen", FARM_T), (3, "Tablets zum Verkaufen", '"nal random|nal rogue|nal crystal|s 3 additional t|spawn 2 add|d in ice|nal verisium r"')],
-        beute=[T("Ritual Tablet", "mit 3 zusätzlichen Rerolls", "um 8,5 Div"), T("Irradiated Tablet", "mit 1 additional random Modifier", "2,5 bis 8 Div")],
-        mehr=[], uni=["The Grand Project", "Anoint in Blood", "Visions of Paradise", "Unforeseen Consequences", "Freedom of Faith", "Wraeclast Besieged"],
+        rx_w=[(1, "Waystones", '"le: 0" "p chance: .\\d\\d\\d" "iveness: .(29|[3-9]\\d)"')], rx_t=[(2, "Tablets zum Benutzen", FARM_T)],
+        beute=[], mehr=[], uni=[],
+        werk=("Das machst du mit jedem Tablet", ["Weißes Tablet: erst Orb of Transmutation, dann Orb of Augmentation.", "Gesuchter Mod dabei? Schau nach dem Preis und füll es mit Regal Orb und Exalted Orb auf vier Mods auf.",
+                                                "Nichts dabei? Orb of Alchemy löscht die alten Mods und würfelt neue.", "Wieder nichts? Tausch drei der gleichen Sorte an der Forgemaster’s Bench gegen ein neues."],
+              "Für den dritten Mod brauchst du im Atlas Environment of the Exceptional, für den vierten auch Divine Power."),
         so=["Räum die Map komplett. Jede Mechanik lässt ihre eigene Tablet-Sorte fallen.",
-            "Nutze auf normale Tablets Orb of Transmutation und Orb of Augmentation.",
-            "Guter Mod dabei? Dann Regal Orb und Exalted Orb, bis vier Mods drauf sind.",
-            "Tausche drei schlechte an der Forgemaster’s Bench gegen ein neues."],
-        achtung="Prüf den Preis bei jedem Treffer. Nur seltene Kombinationen sind viel wert.",
+            "Lass kein Ritual aus. Ritual Tablets kommen von den Monstern am Altar.",
+            "Kopier im Stash mit Taste 3 und 4 die Suche. Was leuchtet, vergleichst du mit der Liste oben.",
+            "Verkauf Treffer mit vollen 10 uses. Jede benutzte Map senkt den Preis."],
+        achtung="Die Preise sind verlangte Preise. Öffne vor dem Verkauf den Live-Preis und setz deinen knapp unter das billigste Angebot.",
         atlas=dict(wahl=[A("Mountain Mastery", 3, (1, "60 % mehr Tablets")), A("History of the Faridun", 2, (2, "Mountain")), A("Cultivate the Sea", 6, (2, "Mountain", "im Expedition-Baum")), NEMESIS],
                    weg=[("Von Anfang an", ["Eons of Domination", "Eons of Contamination", "Eons of Escalation", "Mountain Adept"]), (GATE, ["Nemesis Rising", "Uncommon Alliances"]), (MONO, ["Mountain Mastery", "History of the Faridun", "Environment of the Exceptional"]),
                         ("Nach den Halls und der Fortress", ["Matriarch's Power", "Divine Power"])],
@@ -357,7 +430,7 @@ M = [
         atlas=dict(wahl=[JOURNEY, NEMESIS, A("Evolving Throngs", 2, (2, "Magic Pack Size"))], weg=[], haupt=[], master="Doryani: Hidden Patterns, Improved Calibration", info="Castles haben keinen eigenen Baum und keine eigenen Punkte."),
     ),
 ]
-KACHEL = {"delirium": "knapp 3 Div pro Map", "tablets": "2,5 bis 8 Div pro Treffer"}     # kuerzer fuer die Kacheln
+KACHEL = {"delirium": "knapp 3 Div pro Map", "tablets": "1 bis 8,5 Div pro Treffer"}     # kuerzer fuer die Kacheln
 
 # ---------- Idole ----------
 IDOLE = dict(
@@ -467,7 +540,7 @@ MISCHEN = [
 ]
 STASH = [
     (4, "Alle Waystones", "Waystone", "Was dunkel bleibt, kann weg. Das gilt nur für Waystones mit 6 Mods, alle anderen bleiben immer dunkel.", STASH_W),
-    (5, "Alle Tablets", "Irradiated Tablet", "Leuchtet, was einen gesuchten Mod für Abyss, Breach, Delirium oder Ritual hat. Dunkle Abyss Tablets kannst du trotzdem benutzen.", STASH_T),
+    (5, "Alle Tablets", "Irradiated Tablet", "Leuchtet, was einen gesuchten Mod hat, zum Verkaufen oder zum Benutzen. Dunkle Abyss Tablets kannst du trotzdem benutzen. Gute Kombinationen findest du im Kapitel Tablets mit Taste 4.", STASH_T),
 ]
 
 # ---------- Gilt fuer jede Map ----------
@@ -479,7 +552,7 @@ GRUND = [
 
 # Items, die in Saetzen ein Icon bekommen (laengere Namen zuerst)
 IM_TEXT = ["Kulemak's Invitation", "Breachlord Sac", "Breachstone", "Head of the King", "Expedition Logbook", "Origin Spark", "Origin Cradle",
-           "Orb of Transmutation", "Orb of Augmentation", "Regal Orb", "Exalted Orbs", "Exalted Orb", "Vaal Orb", "Call of the Shadows"]
+           "Orb of Transmutation", "Orb of Augmentation", "Orb of Alchemy", "Regal Orb", "Exalted Orbs", "Exalted Orb", "Vaal Orb", "Call of the Shadows"]
 
 
 def icons_noetig():
@@ -489,6 +562,7 @@ def icons_noetig():
     for m in M:
         s |= {t[1] for v in m.get("var", [m]) for t in v["tabs"]} | {b[0] for b in m["beute"] + m.get("uni_fest", [])}
         s |= {n for n in m["mehr"] if n in P} | {n for n in m["uni"] if unique(n)}
+        if m.get("tafel"): s |= {x[0] for x in m["tafel"]["jetzt"] + m["tafel"]["offen"] + m["tafel"]["klein"]} | {n for n in T_UNI if unique(n) and unique(n)[1] * CHAOS >= AB_T_CHAOS}
         if m.get("mix"): s |= {n for _, n in m["mix"]["normal"] + m["mix"]["nebel"]}
     for _, b in IDOLE["gruppen"]: s |= {n for n in b if n in P}
     for _, a, b, *_ in MISCHEN: s |= {n for _, n in a + b}

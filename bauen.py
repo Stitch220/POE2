@@ -11,7 +11,7 @@ BILDER = json.loads((HIER / "icons.json").read_text(encoding="utf-8"))      # It
 
 # ---------- Pruefung ----------
 geprueft = set((HIER / "regex-geprueft.txt").read_text(encoding="utf-8").split("\n"))
-rx_von = lambda m: m["rx_w"] + m["rx_t"] + [x for v in m.get("var", []) for x in v["rx"]] + m.get("mix", {}).get("rx", [])
+rx_von = lambda m: m["rx_w"] + m["rx_t"] + [x for v in m.get("var", []) for x in v["rx"]] + m.get("mix", {}).get("rx", []) + m.get("tafel", {}).get("rx", [])
 alle = [r for m in M for *_, r in rx_von(m)] + [r for *_, r in IDOLE["rx"]] + [x[5] for x in MISCHEN] + [x[4] for x in STASH]
 for r in alle:
     assert r in geprueft, "Regex nicht geprueft: " + r
@@ -98,6 +98,7 @@ def loot(m):
     uni = [posten(k, n, x[0] + (f", {RITUAL_TYP[n]}" if k == "ritual" and n in RITUAL_TYP else ""), geld(x[1])) for x, n in u] + [posten(k, *x) for x in m.get("uni_fest", [])]
     breit = lambda l: 2 if len(l) > 8 else 1
     kern = gruppe("Das farmst du", fest)
+    if m.get("werk"): kern = f'<div><h3>{e(m["werk"][0])}</h3><ol class="sch">{"".join(f"<li>{tx(x)}</li>" for x in m["werk"][1])}</ol><p class="info">{e(m["werk"][2])}</p></div>'
     if m.get("var"):
         teile = kern + gruppe("Selten, ab 1 Div", mehr, breit(mehr)) + gruppe("Uniques ab 1 Div", uni, breit(uni))
         zahl = 1 + (breit(mehr) if mehr else 0) + (breit(uni) if uni else 0)
@@ -133,7 +134,7 @@ def varianten(m):
     for v in m["var"]:
         kn = "".join(re.sub(r"</kbd>.*?</button>", f'</kbd>{"Waystone" if x[1].startswith("Way") else "Tablet"}-Regex</button>', knopf(m["name"], *x)) for x in v["rx"])
         aus += f'''<div class="var"><div class="vk"><h4><em>{e(v["name"])}</em>{e(v["titel"])}</h4>{kn}</div>
-{balken("Einsatz für 10 Maps", v["einsatz"], v["kosten"] / hk)}{balken("Gewinn pro Stunde" if v["gew"] else "Gewinn", v["gewinn"], v["gew"] / hg if v["gew"] else 0, v.get("alt"))}<p class="wo">{e(v["woher"])}</p>
+{balken("Einsatz für 10 Maps", v["einsatz"], v["kosten"] / hk, v.get("kosten_alt"))}{balken("Gewinn pro Stunde" if v["gew"] else "Gewinn", v["gewinn"], v["gew"] / hg if v["gew"] else 0, v.get("alt"))}<p class="wo">{e(v["woher"])}</p>
 {rares(*v["rares"]) if v.get("rares") else ""}<ul class="tabs">{"".join(tablet(x, m["id"]) for x in v["tabs"])}</ul>{f'<p class="info">{e(v["info"])}</p>' if v.get("info") else ""}</div>'''
     return f'<div class="vars">{aus}</div>'
 
@@ -174,11 +175,38 @@ def wahl(w):
     return f'<div class="mix"><h3>{e(w["titel"])}</h3><div class="wa">' + "".join(f'<div><span class="lab">{e(a)}</span><b>{e(b)}</b><p>{e(c)}</p></div>' for a, b, c in w["karten"]) + f'</div><p class="info">{e(w["info"])}</p></div>'
 
 
+def zeile(typ, i, z):
+    """Eine Zeile der Tafel: Mods links, Preis und Live-Preis rechts. Der Tipp landet wie bei den Items unten auf der Seite."""
+    kennung = f"t-tafel-{slug(typ)}-{i}"
+    TIPP_HTML[kennung] = f'<h4>{ic(typ, "k")}{e(ap(z["mods"][0]))}</h4><ul>{"".join(f"<li>{e(ap(x))}</li>" for x in z["tipp"])}</ul><p class="r"><kbd>R</kbd> öffnet den Live-Preis</p>'
+    erster, *rest = z["mods"]
+    wann, _, zahl = z["preis"].partition(": ") if z["alt"] else ("", "", z["preis"])
+    preis = f'<strong class="alt"><small>{e(wann)}</small>{e(zahl)}</strong>' if z["alt"] else f'<strong{"" if zahl else " class=leer"}>{e(zahl or "Preis offen")}</strong>'
+    kopf = f"<mark>{e(erster)}</mark>" if not z.get("uni") else f"<b>{e(ap(erster))}</b>"
+    return f'''<li tabindex="0" data-t aria-describedby="{kennung}"><div>{ic(erster, "k") if z.get("uni") else ""}<p>{kopf}</p>{"".join(f"<p><i>+</i> {e(x)}</p>" for x in rest)}{f"<small>Noch besser mit {e(z['gut'])}</small>" if z["gut"] else ""}</div><div class="pr">{preis}<a href="{e(z["link"])}" target="_blank" rel="noopener" data-live tabindex="-1">Live-Preis</a></div></li>'''
+
+
+def tafel(d):
+    """Gesuchte Mods pro Tablet-Sorte: oben mit Preis, darunter ohne verlaesslichen Preis, zum Schluss alles unter der Grenze."""
+    def karte(typ, zeilen, titel=""):
+        return f'<li class="ka"><h4>{ic(typ)}{e(titel or typ)}</h4><ul>{"".join(zeile(typ, f"u{i}" if titel else i, z) for i, z in enumerate(zeilen))}</ul></li>'
+    mit_link = lambda typ, l: [dict(z, link=handel(typ, z["suche"])) for z in l]
+    uni = sorted((n for n in T_UNI if n in BILDER and unique(n) and unique(n)[1] * CHAOS >= AB_T_CHAOS), key=lambda n: -unique(n)[1])
+    uni = [dict(mods=[n], preis=geld(unique(n)[1]), alt=False, gut="", tipp=T_UNI[n], link=handel(name=n), uni=True) for n in uni]
+    klein = "".join(f'<li>{ic(t, "k")}<span><b>{e(t.replace(" Tablet", ""))}</b> {e(x)}</span><b>{c} Chaos</b></li>' for t, x, c in d["klein"])
+    titel, mod, text, dazu = d["jede"]
+    return f'''<div class="tafel"><div class="tk"><div><h3>{e(d["titel"])}</h3><p>{e(d["text"])}</p></div><div class="kn">{"".join(knopf("Tablets farmen", *x) for x in d["rx"])}</div></div>
+<h3 class="tz">Preis bekannt <small>vom {MESS_STAND}, Uniques laut poe.ninja</small></h3><ul class="kas">{"".join(karte(t, mit_link(t, l)) for t, l in d["jetzt"])}{karte("Irradiated Tablet", uni, "Unique Tablets") if uni else ""}</ul>
+<div class="jede"><b>{e(titel)}: <mark>{e(mod)}</mark></b><p>{e(text)}</p><p>{e(dazu)}</p></div>
+<h3 class="tz">Gesucht, aber noch ohne sicheren Preis <small>gestrichelt: Preis aus einer alten Liga, heute kann er ganz anders sein</small></h3><ul class="kas">{"".join(karte(t, mit_link(t, l)) for t, l in d["offen"])}</ul>
+<h3 class="tz">Unter {AB_T_CHAOS} Chaos <small>selbst benutzen oder drei gegen ein neues tauschen</small></h3><ul class="klein">{klein}</ul></div>'''
+
+
 def sektion(m):
     kern, selten = loot(m)
     return f'''<section class="band mech" data-kap="{e(m["name"])}" id="{m["id"]}" style="--f:{m["farbe"]};--a:{m["akzent"]}">
 <header><h2>{e(m["name"])}</h2><p><strong>{e(m["gewinn"])}</strong><span>{e(m["woher"])}</span></p><p><strong>{e(m["einsatz"])}</strong><span>Einsatz</span></p></header>
-<div class="plan{"" if m.get("var") else " kurz"}">{"" if m.get("var") else "<div>"}<div class="stein">{kopfzeile("Waystone", m["name"], m["rx_w"])}<ul class="tabs"><li>{ic("Waystone")}<div>{"".join(f"<p>{e(x)}</p>" for x in m["stein"])}</div></li></ul></div>
+{tafel(m["tafel"]) if m.get("tafel") else ""}<div class="plan{"" if m.get("var") else " kurz"}">{"" if m.get("var") else "<div>"}<div class="stein">{kopfzeile("Waystone", m["name"], m["rx_w"])}<ul class="tabs"><li>{ic("Waystone")}<div>{"".join(f"<p>{e(x)}</p>" for x in m["stein"])}</div></li></ul></div>
 <div class="tab">{kopfzeile("Tablets", m["name"], m["rx_t"])}{varianten(m) if m.get("var") else f'<ul class="tabs">{"".join(tablet(x, m["id"]) for x in m["tabs"])}</ul>'}{f'<p class="info">{e(m["tab_info"])}</p>' if m.get("tab_info") else ""}</div>{"" if m.get("var") else "</div>"}
 {kern}<div class="abl">{ablauf(m)}</div></div>
 {atlas(m)}
@@ -200,7 +228,7 @@ kapitel = "".join(map(sektion, M)) + idole(IDOLE)
 haupt = "".join(f'<h3>{e(t)}</h3><ul class="aw">{"".join(map(auswahl, l))}</ul>' for t, l in HAUPT)
 assert GENUTZT <= set(BILDER), f"Icon fehlt: {GENUTZT - set(BILDER)}"
 NAV = [("start", "Start")] + [(m["id"], {"tablets": "Tablets", "temple": "Temple"}.get(m["id"], m["name"])) for m in M] + [("idole", "Idole"), ("baum", "Atlas"), ("info", "Info")]
-RAND = {"Abyss": "#4fd08f", "Breach": "#e873b8", "Delirium": "#cfdcf5", "Ritual": "#f0604f", "Irradiated": "#c9a86a", "Overseer": "#ff9a5c", "Temple": "#ffd36b"}
+RAND = {"Abyss": "#4fd08f", "Breach": "#e873b8", "Delirium": "#cfdcf5", "Ritual": "#f0604f", "Irradiated": "#c9a86a", "Overseer": "#ff9a5c", "Temple": "#ffd36b", "Expedition": "#8fd8ff"}
 
 CSS = '''
 :root{color-scheme:dark;--bg:#1d1416;--ink:#f6ebe0;--leise:#e0d2c6;--bein:#eadccb;--tinte:#22130f;--blut:#a81c27}
@@ -252,11 +280,19 @@ kbd{display:inline-grid;flex:none;place-items:center;width:28px;height:28px;back
 .fakt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 40px}.fakt.zwei{grid-template-columns:repeat(2,minmax(0,1fr))}.fakt li{display:flex;gap:14px;align-items:flex-start;line-height:1.3}
 .mis li{display:grid;grid-template-columns:minmax(0,.8fr) 172px 172px minmax(0,1.2fr) minmax(0,1.1fr);gap:14px 26px;align-items:center;padding:14px 0;border-top:1px solid #22130f40}.mis p{display:flex;gap:10px;align-items:center;line-height:1.25}.mis .kn{margin:0}.mis+p{margin:6px 0 34px}
 .tast{display:flex;flex-wrap:wrap;gap:8px 30px;margin-top:24px}.tast div{display:flex;gap:9px;align-items:center}.tast span{display:flex;gap:4px}
+.tafel{margin-bottom:34px}.tk{display:flex;flex-wrap:wrap;gap:10px 30px;align-items:end;justify-content:space-between}.tk h3{font-size:28px;margin:0 0 2px}.tk .kn{margin:0}.tk p{color:var(--leise)}
+.tz{margin:24px 0 10px}.tz small{font-size:16px;font-weight:500;color:var(--leise);margin-left:8px}
+.kas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.ka{background:#00000045;padding:12px 14px 6px}.ka h4{display:flex;gap:12px;align-items:center;font-size:23px;margin-bottom:10px}.ka h4 .ic{width:46px;height:46px}
+.ka li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:10px 0 9px;border-top:1px solid #ffffff2e;line-height:1.3}.ka li p{font-weight:700}.ka li p+p{margin-top:4px}.ka li i{font-style:normal;color:var(--a);font-weight:800}.ka small{display:block;margin-top:5px;font-size:16px;line-height:1.2;color:var(--leise)}.ka li div:first-child:has(.ic){display:flex;gap:10px;align-items:center}
+.ka [data-t] mark,.ka [data-t] p b{text-decoration:underline dotted 2px;text-underline-offset:4px;text-decoration-color:var(--a)}
+.pr{text-align:right}.pr strong{display:block;font-size:24px;line-height:1.1;font-weight:800;color:var(--a);white-space:nowrap}.pr strong.alt{font-size:16px;line-height:1.2;font-weight:700;color:var(--ink);border:2px dashed var(--leise);padding:3px 8px 5px}.pr strong.alt small{margin:0;font-size:15px;font-weight:500}.pr strong.leer{font-size:17px;font-weight:500;color:var(--leise)}.pr a{display:inline-block;padding:6px 0 4px;font-size:16px;white-space:nowrap}
+.jede{margin-top:16px;padding:12px 16px 14px;background:#00000045;border-left:6px solid #ffe14d}.jede>b{font-size:20px}.jede p{margin-top:5px}.klein{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 30px}.klein li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #ffffff26;line-height:1.2}.klein b{white-space:nowrap}
+#tipp p.r{color:var(--leise);font-size:16px}#tipp p.r kbd{background:#ecd6b4;color:#1d1416;width:24px;height:24px;margin-right:4px}
 .fuss{padding-block:20px;font-size:16px;color:var(--leise)}
 #meld{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#1d1416;font-weight:800;padding:12px 20px;width:max-content;max-width:calc(100vw - 32px);z-index:9;box-shadow:0 4px 24px #000a;overflow-wrap:anywhere}#meld:empty{display:none}
-@media(max-width:1120px){.drei,.loot.s3,.loot.s4{grid-template-columns:repeat(2,minmax(0,1fr))}.drei>:last-child{grid-column:1/-1}.plan{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.plan .abl{grid-column:auto;grid-row:auto}.plan.kurz{grid-template-columns:repeat(2,minmax(0,1fr))}.plan.kurz .abl{grid-column:1/-1;grid-row:auto}.loot.s2 .g2{grid-column:1/-1}.g3 .beute{grid-template-columns:repeat(2,minmax(0,1fr))}.mi{grid-template-columns:auto minmax(0,1fr)}.mi ul{grid-column:1/-1}.mi .kn{grid-column:1/-1;flex-direction:row}.mis li{grid-template-columns:172px minmax(0,1fr)}.mis h4,.mis p,.mis .kn{grid-column:1/-1}.aw{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1120px){.kas,.klein{grid-template-columns:repeat(2,minmax(0,1fr))}.drei,.loot.s3,.loot.s4{grid-template-columns:repeat(2,minmax(0,1fr))}.drei>:last-child{grid-column:1/-1}.plan{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.plan .abl{grid-column:auto;grid-row:auto}.plan.kurz{grid-template-columns:repeat(2,minmax(0,1fr))}.plan.kurz .abl{grid-column:1/-1;grid-row:auto}.loot.s2 .g2{grid-column:1/-1}.g3 .beute{grid-template-columns:repeat(2,minmax(0,1fr))}.mi{grid-template-columns:auto minmax(0,1fr)}.mi ul{grid-column:1/-1}.mi .kn{grid-column:1/-1;flex-direction:row}.mis li{grid-template-columns:172px minmax(0,1fr)}.mis h4,.mis p,.mis .kn{grid-column:1/-1}.aw{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:900px){.tri{grid-template-columns:repeat(2,minmax(0,1fr))}.tri a{height:210px}.fakt,.fakt.zwei{grid-template-columns:minmax(0,1fr)}.aw{grid-template-columns:repeat(2,minmax(0,1fr))}.weg li{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:700px){.drei,.wa,.vars,.loot.s2,.loot.s3,.loot.s4,.plan.kurz,.g2 .beute,.g3 .beute,.aw{grid-template-columns:minmax(0,1fr)}.g2,.drei>:last-child{grid-column:auto}.mix{padding:16px 14px}.mi,.mis li{gap:14px 20px}.mi>div:nth-child(2) .slots,.slots{gap:3px}.slots .ic{width:44px;height:44px}.mis li{grid-template-columns:auto minmax(0,1fr)}.mech header{gap:8px 28px}.mech header h2{width:100%}}
+@media(max-width:700px){.kas,.klein{grid-template-columns:minmax(0,1fr)}.tk .kn{width:100%}.drei,.wa,.vars,.loot.s2,.loot.s3,.loot.s4,.plan.kurz,.g2 .beute,.g3 .beute,.aw{grid-template-columns:minmax(0,1fr)}.g2,.drei>:last-child{grid-column:auto}.mix{padding:16px 14px}.mi,.mis li{gap:14px 20px}.mi>div:nth-child(2) .slots,.slots{gap:3px}.slots .ic{width:44px;height:44px}.mis li{grid-template-columns:auto minmax(0,1fr)}.mech header{gap:8px 28px}.mech header h2{width:100%}}
 '''
 CSS += "".join(f'.i-{slug(n)}{{background-image:url(data:image/webp;base64,{b})}}' for n, b in BILDER.items() if n in GENUTZT)
 CSS += "\n" + "".join(f'.i-{slug(n + " Tablet")}{{border-color:{f}}}' for n, f in RAND.items())
@@ -285,13 +321,14 @@ if(el)zeig(el);else if(ev.target.closest('#tipp'))clearTimeout(weg),weg=0;else i
 document.addEventListener('focusin',ev=>{const el=ev.target.closest('[data-t]');el?zeig(el):zu()});
 document.addEventListener('click',ev=>{const el=ev.target.closest('[data-t]');if(el)zeig(el);else if(!ev.target.closest('#tipp'))zu()});
 addEventListener('scroll',stell,{passive:true});addEventListener('resize',stell);
-const blaetter=v=>{const o=document.activeElement,r=o.matches('[data-t]')&&o.getBoundingClientRect(),da=r&&r.bottom>44&&r.top<innerHeight,k=da?o.closest('[data-kap]'):kap[Math.max(0,jetzt())],l=[...k.querySelectorAll('[data-t]')];
+const blaetter=v=>{const o=document.activeElement.closest('[data-t]')||document.activeElement,r=o.matches('[data-t]')&&o.getBoundingClientRect(),da=r&&r.bottom>44&&r.top<innerHeight,k=da?o.closest('[data-kap]'):kap[Math.max(0,jetzt())],l=[...k.querySelectorAll('[data-t]')];
 if(!l.length)return sag(k.dataset.kap+' hat keine Item-Tipps');const i=l.indexOf(o),z=l[i<0?(v>0?0:l.length-1):(i+v+l.length)%l.length];z.focus({preventScroll:true});
 const q=z.getBoundingClientRect();if(q.top<60||q.bottom>innerHeight-120)z.scrollIntoView({block:'center'});zeig(z);stell()};
 addEventListener('keydown',ev=>{if(ev.key==='Escape')return zu();if(ev.ctrlKey||ev.altKey||ev.metaKey)return;const t=ev.key.toLowerCase();
 if(t==='w'||t==='s'){ev.preventDefault();scrollBy({top:(t==='s'?1:-1)*innerHeight*.3});return}
 if(t==='d'||t==='f'){ev.preventDefault();blaetter(t==='f'?1:-1);return}
 if(ev.repeat)return;const a=jetzt();
+if(t==='r'){ev.preventDefault();const l=auf&&auf.querySelector('a[data-live]');l?l.click():sag('Such erst mit F einen Tablet-Mod aus, dann öffnet R den Live-Preis');return}
 if(t==='e')geh(a+1);else if(t==='q')geh(a>0&&kap[a].getBoundingClientRect().top<-80?a:a-1);else if(t==='a')scrollTo(0,0);
 else if(/^[1-5]$/.test(t)){const b=a>=0&&kap[a].querySelector('button[data-n="'+t+'"]');if(b)kopiere(b);else sag(a>=0?kap[a].dataset.kap+' hat keine Regex auf Taste '+t:'Geh erst mit E zu einem Kapitel')}
 else return;ev.preventDefault()});
@@ -309,14 +346,14 @@ seite = f'''<!DOCTYPE html>
 <div class="tri">{"".join(f'<a href="#{m["id"]}" style="--f:{m["farbe"]}">{BILD[m["id"]]}<div><strong>{e(m["name"])}</strong><b>{e(KACHEL.get(m["id"], m["gewinn"]))}</b><span>{e(m["einsatz"].split(", dann")[0])}</span></div></a>' for m in M)}</div>
 <nav aria-label="Abschnitte">{"".join(f'<a href="#{i}">{e(n)}</a>' for i, n in NAV)}</nav>
 <section class="band bein" id="start" data-kap="Start"><h2>Gilt für jede Map</h2><ul class="fakt">{grund}</ul>
-<div class="tast">{taste("1", "Regex für Waystones kopieren")}{taste("2", "Regex für günstige Tablets")}{taste("3", "Regex für teure Tablets")}{taste("QE", "Kapitel wechseln")}{taste("WS", "Scrollen")}{taste("A", "Nach oben")}{taste("DF", "Item-Tipps durchblättern")}</div><p class="leg">Items mit <b>gepunkteter Linie</b> haben einen Tipp: wer sie droppt und worauf du achten musst. Fahr darüber, tippe darauf oder blättere mit D und F.</p>
+<div class="tast">{taste("1", "Regex für Waystones kopieren")}{taste("2", "Regex für günstige Tablets")}{taste("3", "Regex für teure Tablets")}{taste("QE", "Kapitel wechseln")}{taste("WS", "Scrollen")}{taste("A", "Nach oben")}{taste("DF", "Item-Tipps durchblättern")}{taste("R", "Live-Preis bei Tablets")}</div><p class="leg">Items mit <b>gepunkteter Linie</b> haben einen Tipp: wer sie droppt und worauf du achten musst. Fahr darüber, tippe darauf oder blättere mit D und F.</p>
 <p class="leg"><span class="op"><span role="img" aria-label="Beispiel: Auswahl 2 von 3"><i>1</i><i class="an">2</i><i>3</i></span></span>Bei Atlas-Punkten mit Auswahl nimmst du die gefüllte Nummer, im Spiel von oben gezählt. Wechseln kannst du jederzeit kostenlos, ausgegebene Punkte bleiben aber fest.</p></section>
 {kapitel}
 <section class="band bein" id="baum" data-kap="Atlas"><h2>Haupt-Baum</h2><p style="margin-bottom:24px">Diese Auswahl gilt immer, außer im Kapitel steht etwas anderes. Am Ende hast du alle 75 Punkte, die Reihenfolge ist dann egal.</p>{haupt}</section>
 <section class="band bein" id="info" data-kap="Info"><h2>Mischen und Stash aufräumen</h2>
 <h3>Welche Tablets du beim Mischen nimmst</h3><ul class="mis">{mischen}</ul><p>Im Nebel-Gebiet nie ein Delirium Tablet, der Nebel ist dort schon da. Bei drei Delirium Tablets kommen keine Breaches und Abysses mehr.</p>
 <h3>Stash aufräumen</h3><p style="margin-bottom:18px">Hol zuerst mit Taste 1 bis 3 die besten Waystones heraus. Den Rest prüfst du hiermit:</p><ul class="fakt zwei">{stash}</ul></section>
-<footer class="band fuss"><p>Preise: <a href="https://poe.ninja/poe2/economy">poe.ninja</a>, {STAND}{", jede Stunde neu" if WEB else ""}. Messwerte: <a href="https://farmofexile.com/poe2">Farm of Exile</a>, {MESS_STAND}. Atlas: <a href="https://poe2db.tw/us/atlas-skill-tree/">poe2db</a>, <a href="https://metabot.gg/en/path-of-exile-2/atlas-tree/choices">MetaBot</a>, <a href="https://rankedboost.com/path-of-exile-2/atlas-tree/">RankedBoost</a> und <a href="https://maxroll.gg/poe2">Maxroll</a>. Die Grenzwerte für Waystones sind selbst festgelegt, die Regexe gelten für den englischen Client. Item-Icons: Grinding Gear Games. Diese Seite gehört nicht zu Grinding Gear Games.</p></footer>
+<footer class="band fuss"><p>Preise: <a href="https://poe.ninja/poe2/economy">poe.ninja</a>, {STAND}{", jede Stunde neu" if WEB else ""}. Messwerte: <a href="https://farmofexile.com/poe2">Farm of Exile</a>, {MESS_STAND}. Atlas: <a href="https://poe2db.tw/us/atlas-skill-tree/">poe2db</a>, <a href="https://metabot.gg/en/path-of-exile-2/atlas-tree/choices">MetaBot</a>, <a href="https://rankedboost.com/path-of-exile-2/atlas-tree/">RankedBoost</a> und <a href="https://maxroll.gg/poe2">Maxroll</a>. Gesuchte Tablet-Mods: <a href="https://maxroll.gg/poe2/currency/tablet-farming-strategy">Maxroll</a> und <a href="https://ninthskygames.com/en/poe2/guides/poe2-tablet-guide">9SKY</a>, alte Preise: <a href="https://www.mmoexp.com/News/path-of-exile-2-tablet-farming-guide-how-i-made-500-divines-in-a-single-day.html">MMOExp</a> (Juni) und <a href="https://timesaver.gg/blog/poe2-tablet-prices-which-mods-worth-divines-0-5-5">Timesaver</a> (Oktober). Die Grenzwerte für Waystones sind selbst festgelegt, die Regexe gelten für den englischen Client. Item-Icons: Grinding Gear Games. Diese Seite gehört nicht zu Grinding Gear Games.</p></footer>
 <div hidden>{"".join(f'<div id="{i}">{h}</div>' for i, h in TIPP_HTML.items())}</div><div id="tipp" hidden></div><div id="meld" role="status"></div><script>{JS}</script></body></html>'''
 seite = re.sub(r"(\d) %", "\\1\u00a0%", re.sub(r"\bab (?=\d)", "ab\u00a0", seite))                # Zahl und Prozentzeichen nie trennen
 if WEB:
